@@ -35,12 +35,13 @@ async function startAdmin() {
   const style = document.createElement('style');
   style.textContent = `.char-card:hover,.gallery-item:hover,.poll-card:hover,img:hover{cursor:pointer!important;outline:2px dashed #00d9ff;outline-offset:-2px}
   .adm{position:fixed;z-index:2147483647;display:flex;gap:8px;align-items:center;padding:10px 14px;background:#110e1c;border:1px solid #6d28d9;border-radius:14px;color:#fff;font:14px system-ui}
+  .adm-bar{box-sizing:border-box;left:8px;right:8px;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:fit-content;max-width:calc(100% - 16px);margin:0 auto;flex-wrap:wrap;justify-content:center}
+  @media(max-width:600px){.adm-bar{width:auto;gap:6px;padding:8px 10px}.adm-bar span{flex:0 0 100%;text-align:center;font-size:13px}.adm-bar a,.adm-bar button{flex:1;text-align:center}.bgm-toggle-wrap{bottom:120px!important}}
   .adm button,.adm a{font:inherit;color:#fff;background:#6d28d9;border:0;border-radius:8px;padding:6px 10px;cursor:pointer;text-decoration:none}`;
   document.head.append(style);
 
   const bar = document.createElement('div');
-  bar.className = 'adm';
-  bar.style.cssText = 'left:50%;bottom:16px;transform:translateX(-50%);white-space:nowrap';
+  bar.className = 'adm adm-bar';
   bar.innerHTML = '<span>Mode admin: klik gambar</span><a href="/index.html">Dashboard</a><a href="/portofolio.html">Portfolio</a><button>Keluar</button>';
   const status = bar.querySelector('span');
   bar.querySelector('button').onclick = async () => {
