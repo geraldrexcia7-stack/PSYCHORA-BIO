@@ -399,9 +399,60 @@ function toggleMobileMenu() {
   document.getElementById('mobileMenuBtn').classList.toggle('active');
 }
 
-// Character Poll / Vote -> Flask backend
-// GANTI URL ini kalau backend-nya sudah online / dideploy (bukan lagi localhost).
-const POLL_API_BASE = 'https://psychora-bio-production.up.railway.app/api/vote';
+// Character Poll / Vote -> Firebase (Firestore + Anonymous Auth), tanpa server sendiri
+// GANTI dengan config dari Firebase Console > Project settings > Your apps (Web).
+const FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyDVDDGsV1Pve93_g3ikqGB2u_2hBEH_7_A',
+  authDomain: 'psychora-bio.firebaseapp.com',
+  projectId: 'psychora-bio',
+  appId: '1:1066566826982:web:d1d4a55a9971f17776b427'
+};
+// Suara lama dari Railway, ditambahkan ke hitungan Firestore.
+const POLL_BASELINE = { sarako: 18, shiro: 12, kara: 4 };
+const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/12.0.0/';
+
+let firebasePromise = null;
+function getFirebase() {
+  if (!firebasePromise) {
+    firebasePromise = Promise.all(['app', 'auth', 'firestore'].map((m) => import(`${FIREBASE_SDK}firebase-${m}.js`)))
+      .then(([appMod, auth, fs]) => {
+        const app = appMod.initializeApp(FIREBASE_CONFIG, 'poll');
+        return { auth: auth.getAuth(app), signIn: auth.signInAnonymously, db: fs.getFirestore(app), fs };
+      })
+      .catch((err) => { firebasePromise = null; throw err; });
+  }
+  return firebasePromise;
+}
+
+async function loadCounts() {
+  const { db, fs } = await getFirebase();
+  const entries = await Promise.all(Object.keys(POLL_BASELINE).map(async (name) => {
+    const q = fs.query(fs.collection(db, 'votes'), fs.where('character', '==', name));
+    const snap = await fs.getCountFromServer(q);
+    return [name, POLL_BASELINE[name] + snap.data().count];
+  }));
+  return Object.fromEntries(entries);
+}
+
+// Satu dokumen per pengunjung: votes/{uid}. Mengembalikan karakter yang tercatat.
+async function castVote(character) {
+  const { auth, signIn, db, fs } = await getFirebase();
+  await auth.authStateReady();
+  const user = auth.currentUser || (await signIn(auth)).user;
+  const ref = fs.doc(db, 'votes', user.uid);
+  const existing = await fs.getDoc(ref);
+  if (existing.exists()) return existing.data().character;
+  await fs.setDoc(ref, { character, createdAt: fs.serverTimestamp() });
+  return character;
+}
+
+function showCounts(counts) {
+  renderPollResults(counts);
+  safeStorage('set', POLL_CACHE_KEY, JSON.stringify({ counts }));
+  pollLoaded = true;
+  pollLastFetch = Date.now();
+}
+
 const POLL_STORAGE_KEY = 'psychora_voted_character';
 const POLL_CACHE_KEY = 'psychora_poll_cache';
 
@@ -454,43 +505,20 @@ function lockPoll(votedCharacter) {
   });
 }
 
-function fetchWithTimeout(url, options, ms) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  return fetch(url, Object.assign({}, options, { signal: controller.signal }))
-    .finally(() => clearTimeout(timer));
-}
-
 let pollLoaded = false;
 let pollFetching = false;
 let pollLastFetch = 0;
 
-// Server di Railway bisa "tidur" (cold start) sehingga request pertama lambat / gagal.
-// Karena itu dicoba beberapa kali dengan jeda yang makin panjang.
 async function fetchPollResults() {
   if (pollFetching) return;
   pollFetching = true;
-  const delays = [0, 2500, 6000, 12000];
-  for (let i = 0; i < delays.length; i++) {
-    if (delays[i]) await new Promise((r) => setTimeout(r, delays[i]));
-    try {
-      const res = await fetchWithTimeout(`${POLL_API_BASE}/results?t=${Date.now()}`, { cache: 'no-store' }, 9000);
-      const data = await res.json();
-      if (res.ok && data.success) {
-        renderPollResults(data.counts, data.total, data.percentages);
-        safeStorage('set', POLL_CACHE_KEY, JSON.stringify({ counts: data.counts, total: data.total, percentages: data.percentages }));
-        pollLoaded = true;
-        pollLastFetch = Date.now();
-        pollFetching = false;
-        return;
-      }
-    } catch (err) {
-      // timeout / CORS / server offline -> coba lagi
-    }
-    if (!pollLoaded) pollTotal.textContent = 'Loading live results...';
+  try {
+    showCounts(await loadCounts());
+  } catch (err) {
+    console.error('Poll:', err);
+    if (!pollLoaded) pollTotal.textContent = 'Live results unavailable right now. Scroll back here to retry.';
   }
   pollFetching = false;
-  if (!pollLoaded) pollTotal.textContent = 'Live results unavailable right now. Scroll back here to retry.';
 }
 
 if (pollCards.length) {
@@ -553,29 +581,17 @@ if (pollCards.length) {
       pollCards.forEach((c) => { c.disabled = true; });
 
       try {
-        const res = await fetchWithTimeout(POLL_API_BASE, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ character })
-        }, 15000);
-        const result = await res.json().catch(() => ({}));
-
-        if (res.ok && result.success) {
-          safeStorage('set', POLL_STORAGE_KEY, character);
-          renderPollResults(result.counts, result.total, result.percentages);
-          safeStorage('set', POLL_CACHE_KEY, JSON.stringify({ counts: result.counts, total: result.total, percentages: result.percentages }));
-          pollLoaded = true;
-          pollLastFetch = Date.now();
-          lockPoll(character);
-          pollStatus.textContent = 'Thanks for voting!';
-        } else {
-          pollStatus.textContent = result.error || 'Failed to submit vote. Please try again.';
-          pollCards.forEach((c) => { c.disabled = false; });
-        }
+        const recorded = await castVote(character);
+        safeStorage('set', POLL_STORAGE_KEY, recorded);
+        lockPoll(recorded);
+        pollStatus.textContent = 'Thanks for voting!';
       } catch (err) {
-        pollStatus.textContent = 'Could not reach the server. Please try again later.';
+        console.error('Vote:', err);
+        pollStatus.textContent = 'Failed to submit vote. Please try again.';
         pollCards.forEach((c) => { c.disabled = false; });
+        return;
       }
+      try { showCounts(await loadCounts()); } catch (e) { console.error('Poll:', e); }
     });
   });
 }
@@ -717,12 +733,15 @@ class ParticleSystem {
   start() {
     if (this.running || this.reduceMotion) return;
     this.running = true;
-    requestAnimationFrame((t) => this.animate(t));
+    this.rafId = requestAnimationFrame((t) => this.animate(t));
   }
-  stop() { this.running = false; }
+  stop() {
+    this.running = false;
+    cancelAnimationFrame(this.rafId); // cegah loop ganda saat kembali ke tab
+  }
   animate(now) {
     if (!this.running) return;
-    requestAnimationFrame((t) => this.animate(t));
+    this.rafId = requestAnimationFrame((t) => this.animate(t));
     if (this.frameInterval && now - this.lastFrame < this.frameInterval) return;
     this.lastFrame = now;
     this.draw();

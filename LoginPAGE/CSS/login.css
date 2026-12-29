@@ -597,3 +597,14 @@ img {
   from { opacity: 0; transform: scaleX(0.3); }
   to   { opacity: 1; transform: scaleX(1); }
 }
+
+/* Tombol guest */
+.btn--guest {
+  color: var(--accent);
+  background-color: transparent;
+  border-color: var(--accent);
+}
+
+.btn--guest:hover {
+  background-color: #f1ecff;
+}

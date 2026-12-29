@@ -250,12 +250,15 @@ class PfParticleSystem {
   start() {
     if (this.running || this.reduceMotion) return;
     this.running = true;
-    requestAnimationFrame((t) => this.animate(t));
+    this.rafId = requestAnimationFrame((t) => this.animate(t));
   }
-  stop() { this.running = false; }
+  stop() {
+    this.running = false;
+    cancelAnimationFrame(this.rafId); // cegah loop ganda saat kembali ke tab
+  }
   animate(now) {
     if (!this.running) return;
-    requestAnimationFrame((t) => this.animate(t));
+    this.rafId = requestAnimationFrame((t) => this.animate(t));
     if (this.frameInterval && now - this.lastFrame < this.frameInterval) return;
     this.lastFrame = now;
     this.draw();

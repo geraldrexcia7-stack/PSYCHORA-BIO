@@ -140,6 +140,55 @@
     });
   }
 
+  var guestButton = document.getElementById('guest-login');
+  if (guestButton) {
+    guestButton.addEventListener('click', function () {
+      try {
+        sessionStorage.setItem('psychora_demo_authenticated', 'true');
+        sessionStorage.setItem('psychora_demo_name', 'Guest');
+        window.location.assign(homeUrl);
+      } catch (error) {
+        showNotice(loginNotice, 'Guest login requires browser storage.');
+      }
+    });
+  }
+
+  var googleButton = document.getElementById('google-login');
+  if (googleButton) {
+    var googleNotice = document.getElementById('google-notice');
+    var sdk = 'https://www.gstatic.com/firebasejs/12.0.0/';
+
+    // SDK dimuat saat halaman dibuka supaya popup tidak diblokir browser saat diklik.
+    Promise.all([import(sdk + 'firebase-app.js'), import(sdk + 'firebase-auth.js')]).then(function (mods) {
+      var fbAuth = mods[1];
+      var app = mods[0].initializeApp({
+        apiKey: 'AIzaSyDVDDGsV1Pve93_g3ikqGB2u_2hBEH_7_A',
+        authDomain: 'psychora-bio.firebaseapp.com',
+        projectId: 'psychora-bio',
+        appId: '1:1066566826982:web:d1d4a55a9971f17776b427'
+      }, 'login');
+      var auth = fbAuth.getAuth(app);
+      var provider = new fbAuth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      googleButton.disabled = false;
+
+      googleButton.addEventListener('click', function () {
+        showNotice(googleNotice, '');
+        fbAuth.signInWithPopup(auth, provider).then(function (result) {
+          sessionStorage.setItem('psychora_demo_authenticated', 'true');
+          sessionStorage.setItem('psychora_demo_name', result.user.displayName || 'Google User');
+          window.location.assign(homeUrl);
+        }).catch(function (error) {
+          console.error('Google sign-in:', error);
+          showNotice(googleNotice, 'Google sign-in failed (' + error.code + ').');
+        });
+      });
+    }).catch(function (error) {
+      console.error('Firebase SDK:', error);
+      showNotice(googleNotice, 'Google sign-in could not be loaded.');
+    });
+  }
+
   if (signupForm) {
     signupForm.addEventListener('submit', function (event) {
       event.preventDefault();
