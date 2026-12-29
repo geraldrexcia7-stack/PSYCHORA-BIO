@@ -15,5 +15,5 @@ export const keyOf = (src) => encodeURIComponent(new URL(src, location.origin + 
 
 export async function loadImages() {
   const snap = await fs.getDocs(fs.collection(db, 'images'));
-  return new Map(snap.docs.map((d) => [d.id, d.data().data]));
+  return new Map(snap.docs.map((d) => [d.id, d.data()]));
 }

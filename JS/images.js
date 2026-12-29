@@ -7,8 +7,17 @@ function apply() {
     const src = img.getAttribute('src');
     if (!src.startsWith('data:')) img.dataset.orig = src;
     if (!img.dataset.orig) return;
-    const want = images.get(keyOf(img.dataset.orig)) || img.dataset.orig;
+    const item = images.get(keyOf(img.dataset.orig));
+    const want = item?.data || img.dataset.orig;
     if (src !== want) img.setAttribute('src', want);
+    if (item?.zoom) {
+      const pos = `${item.x}% ${item.y}%`;
+      Object.assign(img.style, { objectPosition: pos, transformOrigin: pos, scale: item.zoom });
+      img.dataset.adjusted = '1';
+    } else if (img.dataset.adjusted) {
+      Object.assign(img.style, { objectPosition: '', transformOrigin: '', scale: '' });
+      delete img.dataset.adjusted;
+    }
   });
 }
 new MutationObserver(apply).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
@@ -46,47 +55,68 @@ async function startAdmin() {
   setInterval(unlock, 500);
 
   let menu;
+  let undo; // membatalkan pratinjau yang belum disimpan
+  const close = () => { undo?.(); undo = null; menu?.remove(); };
+
   window.addEventListener('click', (e) => {
     if (e.target.closest('.adm')) return;
-    menu?.remove();
     const img = document.elementsFromPoint(e.clientX, e.clientY)
       .find((el) => el.tagName === 'IMG' && el.dataset.orig && el.checkVisibility({ opacityProperty: true }));
     if (!img) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    openMenu(img.dataset.orig, e.clientX, e.clientY);
+    openEditor(img.dataset.orig);
   }, true);
 
-  function openMenu(orig, x, y) {
-    const ref = fs.doc(db, 'images', keyOf(orig));
+  function openEditor(orig) {
+    close();
+    const key = keyOf(orig);
+    const ref = fs.doc(db, 'images', key);
+    const before = images.get(key);
+    const draft = { x: 50, y: 50, zoom: 1, ...before };
+    const preview = () => { images.set(key, { ...draft }); apply(); };
+    undo = () => { if (before) images.set(key, before); else images.delete(key); apply(); };
+
     menu = document.createElement('div');
     menu.className = 'adm';
-    menu.style.left = Math.min(x, innerWidth - 270) + 'px';
-    menu.style.top = Math.min(y, innerHeight - 70) + 'px';
-    menu.innerHTML = '<button>Ganti gambar</button><button>Reset</button><button>Batal</button><input type="file" accept="image/*" hidden>';
-    const [change, reset, cancel] = menu.querySelectorAll('button');
-    const input = menu.querySelector('input');
-    input.onclick = (e) => e.stopPropagation();
-    change.onclick = () => input.click();
-    cancel.onclick = () => menu.remove();
-    reset.onclick = () => save(() => fs.deleteDoc(ref), () => images.delete(keyOf(orig)));
-    input.onchange = async () => {
-      if (!input.files[0]) return;
-      const data = await shrink(input.files[0]).catch(() => null);
+    menu.style.cssText = 'right:16px;top:90px;flex-direction:column;align-items:stretch;width:240px';
+    menu.innerHTML = '<button data-a="change">Ganti gambar</button>'
+      + '<label>Geser kiri / kanan<input name="x" type="range" min="0" max="100"></label>'
+      + '<label>Geser atas / bawah<input name="y" type="range" min="0" max="100"></label>'
+      + '<label>Zoom<input name="zoom" type="range" min="1" max="3" step="0.05"></label>'
+      + '<button data-a="save">Simpan</button><button data-a="reset">Reset ke awal</button><button data-a="cancel">Batal</button>'
+      + '<input type="file" accept="image/*" hidden>';
+    menu.querySelectorAll('input[type=range]').forEach((slider) => {
+      slider.style.width = '100%';
+      slider.value = draft[slider.name];
+      slider.oninput = () => { draft[slider.name] = Number(slider.value); preview(); };
+    });
+    const file = menu.querySelector('input[type=file]');
+    const on = (action, fn) => { menu.querySelector(`[data-a=${action}]`).onclick = fn; };
+    on('change', () => file.click());
+    on('cancel', close);
+    on('save', () => save(() => fs.setDoc(ref, draft), () => images.set(key, draft)));
+    on('reset', () => save(() => fs.deleteDoc(ref), () => images.delete(key)));
+    file.onchange = async () => {
+      if (!file.files[0]) return;
+      const data = await shrink(file.files[0]).catch(() => null);
       if (!data) { status.textContent = 'Gambar tidak bisa diproses.'; return; }
-      save(() => fs.setDoc(ref, { data }), () => images.set(keyOf(orig), data));
+      draft.data = data;
+      preview();
+      status.textContent = 'Atur posisi, lalu Simpan.';
     };
     document.body.append(menu);
   }
 
   async function save(write, done) {
-    menu.remove();
     status.textContent = 'Menyimpan...';
-    const slow = setTimeout(() => { status.textContent = 'Belum tersambung. Cek Firestore Database sudah dibuat.'; }, 8000);
+    const slow = setTimeout(() => { status.textContent = 'Belum tersambung. Cek koneksi dan Firestore.'; }, 8000);
     try {
       await write();
       done();
       apply();
+      undo = null;
+      menu.remove();
       status.textContent = 'Tersimpan.';
     } catch (err) { status.textContent = 'Gagal: ' + err.code; }
     clearTimeout(slow);
