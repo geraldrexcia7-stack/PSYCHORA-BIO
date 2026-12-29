@@ -424,33 +424,17 @@ function getFirebase() {
   return firebasePromise;
 }
 
-async function loadCounts() {
-  const { db, fs } = await getFirebase();
-  const entries = await Promise.all(Object.keys(POLL_BASELINE).map(async (name) => {
-    const q = fs.query(fs.collection(db, 'votes'), fs.where('character', '==', name));
-    const snap = await fs.getCountFromServer(q);
-    return [name, POLL_BASELINE[name] + snap.data().count];
-  }));
-  return Object.fromEntries(entries);
-}
-
-// Satu dokumen per pengunjung: votes/{uid}. Mengembalikan karakter yang tercatat.
+// Satu dokumen per pengunjung: votes/{uid}. Vote baru menimpa pilihan lama.
 async function castVote(character) {
   const { auth, signIn, db, fs } = await getFirebase();
   await auth.authStateReady();
   const user = auth.currentUser || (await signIn(auth)).user;
-  const ref = fs.doc(db, 'votes', user.uid);
-  const existing = await fs.getDoc(ref);
-  if (existing.exists()) return existing.data().character;
-  await fs.setDoc(ref, { character, createdAt: fs.serverTimestamp() });
-  return character;
+  await fs.setDoc(fs.doc(db, 'votes', user.uid), { character, createdAt: fs.serverTimestamp() });
 }
 
 function showCounts(counts) {
   renderPollResults(counts);
   safeStorage('set', POLL_CACHE_KEY, JSON.stringify({ counts }));
-  pollLoaded = true;
-  pollLastFetch = Date.now();
 }
 
 const POLL_STORAGE_KEY = 'psychora_voted_character';
@@ -498,34 +482,51 @@ function renderPollResults(counts, total, percentages) {
   pollTotal.textContent = total > 0 ? `${total} total votes` : 'Be the first to vote!';
 }
 
-function lockPoll(votedCharacter) {
+function markVote(character) {
   pollCards.forEach((card) => {
-    card.disabled = true;
-    card.classList.toggle('voted', card.dataset.character === votedCharacter);
+    const mine = card.dataset.character === character;
+    card.classList.toggle('voted', mine);
+    card.setAttribute('aria-pressed', mine);
   });
 }
 
-let pollLoaded = false;
-let pollFetching = false;
-let pollLastFetch = 0;
+let pollListening = false;
+let pollVoting = false;
+let myVote = null;
 
-async function fetchPollResults() {
-  if (pollFetching) return;
-  pollFetching = true;
-  try {
-    showCounts(await loadCounts());
-  } catch (err) {
+// Hasil real-time: Firestore mengirim perubahan setiap ada yang vote atau ganti vote
+async function startLivePoll() {
+  if (pollListening) return;
+  pollListening = true;
+  const fail = (err) => {
     console.error('Poll:', err);
-    if (!pollLoaded) pollTotal.textContent = 'Live results unavailable right now. Scroll back here to retry.';
-  }
-  pollFetching = false;
+    pollListening = false;
+    pollTotal.textContent = 'Live results unavailable right now. Scroll back here to retry.';
+  };
+  try {
+    const { auth, db, fs } = await getFirebase();
+    await auth.authStateReady();
+    fs.onSnapshot(fs.collection(db, 'votes'), (snap) => {
+      const counts = { ...POLL_BASELINE };
+      snap.forEach((d) => {
+        const { character } = d.data();
+        if (character in counts) counts[character]++;
+        if (d.id === auth.currentUser?.uid) {
+          myVote = character;
+          safeStorage('set', POLL_STORAGE_KEY, character);
+          markVote(character);
+        }
+      });
+      showCounts(counts);
+    }, fail);
+  } catch (err) { fail(err); }
 }
 
 if (pollCards.length) {
-  const alreadyVoted = safeStorage('get', POLL_STORAGE_KEY);
-  if (alreadyVoted) {
-    lockPoll(alreadyVoted);
-    pollStatus.textContent = 'You already voted. Thanks for participating!';
+  myVote = safeStorage('get', POLL_STORAGE_KEY);
+  if (myVote) {
+    markVote(myVote);
+    pollStatus.textContent = 'Tap another character to change your vote.';
   }
 
   // Tampilkan hasil terakhir dari cache dulu supaya persentase langsung terlihat.
@@ -534,18 +535,14 @@ if (pollCards.length) {
     if (cached && cached.counts) renderPollResults(cached.counts, cached.total, cached.percentages);
   } catch (e) { /* cache rusak: abaikan */ }
 
-  // Ambil data terbaru setelah halaman idle, lalu segarkan lagi tiap section vote terlihat.
-  const startPollFetch = () => fetchPollResults();
-  if ('requestIdleCallback' in window) requestIdleCallback(startPollFetch, { timeout: 2500 });
-  else setTimeout(startPollFetch, 800);
-
+  // Mulai mendengarkan saat section vote terlihat (hemat kuota baca Firestore).
   const pollSection = document.getElementById('poll');
   if (pollSection && 'IntersectionObserver' in window) {
     new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting && (!pollLoaded || Date.now() - pollLastFetch > 60000)) {
-        fetchPollResults();
-      }
+      if (entries[0].isIntersecting) startLivePoll();
     }, { threshold: 0.2 }).observe(pollSection);
+  } else {
+    startLivePoll();
   }
 
   // Diagonal slider is hover-driven on desktop (pure CSS). On touch devices
@@ -574,24 +571,26 @@ if (pollCards.length) {
 
   pollCards.forEach((card) => {
     card.addEventListener('click', async () => {
-      if (safeStorage('get', POLL_STORAGE_KEY)) return;
       const character = card.dataset.character;
-
+      if (pollVoting || character === myVote) return;
+      const previous = myVote;
+      pollVoting = true;
+      myVote = character;
+      markVote(character);
       pollStatus.textContent = 'Submitting your vote...';
-      pollCards.forEach((c) => { c.disabled = true; });
 
       try {
-        const recorded = await castVote(character);
-        safeStorage('set', POLL_STORAGE_KEY, recorded);
-        lockPoll(recorded);
-        pollStatus.textContent = 'Thanks for voting!';
+        await castVote(character);
+        safeStorage('set', POLL_STORAGE_KEY, character);
+        pollStatus.textContent = previous ? 'Vote changed!' : 'Thanks for voting!';
+        startLivePoll();
       } catch (err) {
         console.error('Vote:', err);
+        myVote = previous;
+        markVote(previous);
         pollStatus.textContent = 'Failed to submit vote. Please try again.';
-        pollCards.forEach((c) => { c.disabled = false; });
-        return;
       }
-      try { showCounts(await loadCounts()); } catch (e) { console.error('Poll:', e); }
+      pollVoting = false;
     });
   });
 }

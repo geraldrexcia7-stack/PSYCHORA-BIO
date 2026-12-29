@@ -33,7 +33,7 @@ async function startAdmin() {
   if (auth.currentUser?.email !== 'geraldrexcia7@gmail.com') { sessionStorage.removeItem('psychora_admin'); return; }
 
   const style = document.createElement('style');
-  style.textContent = `img{pointer-events:auto!important;cursor:pointer!important}.modal-overlay:not(.active) img,.pf-lightbox:not(.active) img{pointer-events:none!important}img:hover,.gallery-item:hover{outline:2px dashed #00d9ff;outline-offset:-2px}
+  style.textContent = `.char-card:hover,.gallery-item:hover,.poll-card:hover,img:hover{cursor:pointer!important;outline:2px dashed #00d9ff;outline-offset:-2px}
   .adm{position:fixed;z-index:2147483647;display:flex;gap:8px;align-items:center;padding:10px 14px;background:#110e1c;border:1px solid #6d28d9;border-radius:14px;color:#fff;font:14px system-ui}
   .adm button,.adm a{font:inherit;color:#fff;background:#6d28d9;border:0;border-radius:8px;padding:6px 10px;cursor:pointer;text-decoration:none}`;
   document.head.append(style);
@@ -61,8 +61,14 @@ async function startAdmin() {
 
   window.addEventListener('click', (e) => {
     if (e.target.closest('.adm')) return;
+    // Gambar pointer-events:none hanya dibuka sesaat untuk mencari target klik,
+    // supaya hover dan animasi halaman sama persis dengan tampilan biasa
+    const probe = document.createElement('style');
+    probe.textContent = 'img{pointer-events:auto!important}';
+    document.head.append(probe);
     const img = document.elementsFromPoint(e.clientX, e.clientY)
       .find((el) => el.tagName === 'IMG' && el.dataset.orig && el.checkVisibility({ opacityProperty: true }));
+    probe.remove();
     if (!img) return;
     e.preventDefault();
     e.stopImmediatePropagation();
