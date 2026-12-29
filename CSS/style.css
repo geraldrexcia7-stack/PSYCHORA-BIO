@@ -3126,3 +3126,9 @@ body.preloader-active {
 @media (min-width: 1024px) {
   .lg\:flex { display: flex; }
 }
+
+/* Efek 3D responsif: timpa transisi 1s + delay milik .reveal saat kartu di-hover */
+.card-3d.reveal.is-tilting {
+  transition: transform 0.12s ease-out, opacity 0.3s ease, box-shadow 0.35s ease, border-color 0.35s ease !important;
+  transition-delay: 0s !important;
+}

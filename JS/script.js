@@ -1095,6 +1095,7 @@ document.addEventListener('touchend', function (event) {
 
     card.addEventListener('pointerenter', (e) => {
       isHovered = true;
+      card.classList.add('is-tilting'); // matikan transisi lambat dari .reveal
       pointerBounds = card.getBoundingClientRect();
       updateTilt(e);
     });
