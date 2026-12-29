@@ -385,7 +385,8 @@ function setupVideo(id) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'modal-video-btn';
-  btn.innerHTML = '<i class="fab fa-youtube" aria-hidden="true"></i> Tonton video';
+  btn.setAttribute('aria-label', 'Tonton video di YouTube');
+  btn.innerHTML = '<svg viewBox="0 0 68 48" aria-hidden="true"><rect width="68" height="48" rx="12" fill="#ff0000"/><path d="M27 14v20l18-10z" fill="#fff"/></svg>';
   btn.onclick = () => {
     stopVoice();
     document.querySelectorAll('audio').forEach((a) => a.pause());
