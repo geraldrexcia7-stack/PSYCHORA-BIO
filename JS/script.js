@@ -158,6 +158,7 @@ function openModal(charId, elOrOverrides, maybeOverrides) {
 
   setupSceneAudioControls(!!data.sceneOnly);
   setupVoicePlayer(data.voice);
+  setupVideo(data.youtube);
 }
 
 function setupSceneAudioControls(isSceneOnly) {
@@ -374,7 +375,36 @@ document.querySelectorAll('.char-card[data-voice]').forEach((card) => {
   });
 });
 
+// Gambar popup jadi thumbnail; iframe YouTube baru dimuat setelah tombol diklik
+function setupVideo(id) {
+  const wrap = document.getElementById('modalImageWrap');
+  wrap.classList.remove('video-playing');
+  wrap.querySelectorAll('.modal-video, .modal-video-btn').forEach((el) => el.remove());
+  if (!id) return;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'modal-video-btn';
+  btn.innerHTML = '<i class="fab fa-youtube" aria-hidden="true"></i> Tonton video';
+  btn.onclick = () => {
+    stopVoice();
+    document.querySelectorAll('audio').forEach((a) => a.pause());
+    const frame = document.createElement('iframe');
+    frame.className = 'modal-video';
+    frame.title = 'Video anime Psychora';
+    frame.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    frame.src = `https://www.youtube.com/embed/${id}?autoplay=1&rel=0&playsinline=1`;
+    wrap.classList.add('video-playing');
+    wrap.append(frame);
+    btn.remove();
+  };
+  wrap.append(btn);
+}
+
 function closeModal() {
+  setupVideo(null);
   document.getElementById('modal').classList.remove('active');
   document.body.style.overflow = '';
 }
@@ -876,7 +906,8 @@ const galleryItems = [
     fullImage: true,
     accent: 'gold',
     sceneOnly: true,
-    voice: 'assetbio/Audio/Kara-&-SarakoXmas.MP3'
+    voice: 'assetbio/Audio/Kara-&-SarakoXmas.MP3',
+    youtube: 'qKxyq5tKQwk'
   },
   {
     img: 'assetbio/Shiro-cafe.png',
@@ -951,6 +982,7 @@ galleryItems.forEach((item, i) => {
       fullImage: !!item.fullImage,
       num: item.num || base.num || '',
       decoWhite: !!item.decoWhite,
+      youtube: item.youtube || null,
       voice: item.voice || (hasQuietHoursAudio ? 'assetbio/Audio/Kara_tease2.MP3' : null)
     });
   });
