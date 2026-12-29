@@ -16,8 +16,11 @@
   #login input{box-sizing:border-box;width:100%;border-color:#332b4f;border-radius:12px;background:#08080d}
   #login input:focus{outline:2px solid #9d4edd;border-color:transparent}
   .pw{position:relative}
-  .pw input{padding-right:104px}
-  .pw button{position:absolute;right:5px;top:50%;transform:translateY(-50%);padding:6px 10px;border:0;background:none;color:#a78bfa;font-size:13px}
+  .pw input{padding-right:52px}
+  .pw input::-ms-reveal{display:none}
+  #eye .slash{display:none}
+  #eye[aria-pressed="true"] .slash{display:inline}
+  .pw button{position:absolute;right:5px;top:50%;transform:translateY(-50%);padding:8px;border:0;background:none;color:#a78bfa;display:flex}
   #login .go{margin-top:16px;border:0;border-radius:12px;font-weight:700;color:#fff;background:linear-gradient(90deg,#6d28d9,#b026ff)}
   #login .go:hover{filter:brightness(1.15)}
   #login .go:disabled{opacity:.6;cursor:wait}
@@ -39,32 +42,44 @@
   <label for="pass">Password</label>
   <div class="pw">
     <input id="pass" type="password" placeholder="Masukkan password" autocomplete="current-password">
-    <button type="button" id="eye" aria-pressed="false">Lihat</button>
+    <button type="button" id="eye" aria-label="Lihat password" aria-pressed="false">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3l18 18"/>
+      </svg>
+    </button>
   </div>
   <button class="go" id="go">Masuk</button>
   <p id="error" role="alert"></p>
   <a href="/LoginPAGE/HTML/mainlogin.html">← Kembali ke halaman login</a>
 </form>
-<main id="panel" hidden>
-  <h1>Ganti Gambar</h1>
-  <button id="logout">Keluar</button>
-  <p id="status" role="status"></p>
-  <div id="grid"></div>
-</main>
+<script>
+// Script biasa: ikon mata tetap berfungsi walaupun Firebase gagal dimuat
+document.getElementById('eye').addEventListener('click', function () {
+  var input = document.getElementById('pass');
+  var show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  this.setAttribute('aria-pressed', show);
+  this.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Lihat password');
+});
+window.addEventListener('load', function () {
+  setTimeout(function () {
+    if (!window.adminReady) {
+      document.getElementById('error').textContent = 'Script admin gagal dimuat. Cek file JS/firebase-images.js.';
+      document.getElementById('go').disabled = true;
+    }
+  }, 1000);
+});
+document.getElementById('login').addEventListener('submit', function (e) { e.preventDefault(); });
+</script>
 <script type="module">
-import { app, db, fs, keyOf, loadImages } from '/JS/firebase-images.js';
+import { app } from '/JS/firebase-images.js';
 import * as fa from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js';
 
 const $ = (id) => document.getElementById(id);
 const auth = fa.getAuth(app);
 const say = (t) => { $('status').textContent = t; };
 
-$('eye').onclick = () => {
-  const show = $('pass').type === 'password';
-  $('pass').type = show ? 'text' : 'password';
-  $('eye').textContent = show ? 'Sembunyi' : 'Lihat';
-  $('eye').setAttribute('aria-pressed', show);
-};
+window.adminReady = true;
 
 const messages = {
   'auth/invalid-credential': 'Email atau password salah.',
@@ -88,70 +103,12 @@ $('login').addEventListener('submit', async (e) => {
   $('go').disabled = false;
   $('go').textContent = 'Masuk';
 });
-$('logout').onclick = () => fa.signOut(auth);
-
-// Perkecil gambar agar muat di satu dokumen Firestore (batas 1 MB)
-async function shrink(file) {
-  const bmp = await createImageBitmap(file);
-  for (let max = 1200; max >= 300; max -= 150) {
-    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(bmp.width * k);
-    c.height = Math.round(bmp.height * k);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    const url = c.toDataURL('image/webp', 0.85);
-    if (url.length < 700000) return url;
-  }
-  throw new Error('Gambar terlalu besar');
-}
-
-async function sources() {
-  const found = new Set();
-  for (const page of ['/index.html', '/portofolio.html']) {
-    const html = await (await fetch(page, { cache: 'no-store' })).text();
-    new DOMParser().parseFromString(html, 'text/html').querySelectorAll('img[src]').forEach((i) => {
-      const src = i.getAttribute('src');
-      if (!/^(https?:|data:)/.test(src)) found.add(new URL(src, location.origin + '/').pathname);
-    });
-  }
-  return [...found];
-}
-
-async function render() {
-  say('Memuat...');
-  const [list, saved] = await Promise.all([sources(), loadImages()]);
-  $('grid').replaceChildren(...list.map((path) => {
-    const key = keyOf(path);
-    const ref = fs.doc(db, 'images', key);
-    const fig = document.createElement('figure');
-    fig.innerHTML = '<img alt=""><figcaption></figcaption><label class="pick">Ganti<input type="file" accept="image/*" hidden></label> <button>Reset</button>';
-    const img = fig.querySelector('img');
-    img.src = saved.get(key) || path;
-    fig.querySelector('figcaption').textContent = path;
-    fig.querySelector('input').onchange = async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      try {
-        say('Mengunggah...');
-        const data = await shrink(file);
-        await fs.setDoc(ref, { data });
-        img.src = data;
-        say('Tersimpan.');
-      } catch (err) { say('Gagal: ' + (err.code || err.message)); }
-    };
-    fig.querySelector('button').onclick = async () => {
-      try { await fs.deleteDoc(ref); img.src = path; say('Kembali ke gambar awal.'); }
-      catch (err) { say('Gagal: ' + err.code); }
-    };
-    return fig;
-  }));
-  say('');
-}
 
 fa.onAuthStateChanged(auth, (user) => {
-  $('login').hidden = !!user;
-  $('panel').hidden = !user;
-  if (user) render().catch((err) => say('Gagal memuat: ' + (err.code || err.message)));
+  if (!user) return;
+  sessionStorage.setItem('psychora_demo_authenticated', 'true'); // lolos penjaga halaman utama
+  sessionStorage.setItem('psychora_admin', 'true');
+  location.replace('/index.html');
 });
 </script>
 </body>
