@@ -1337,3 +1337,8 @@ document.addEventListener('touchend', function (event) {
   // Never let the loader trap the visitor, even on a slow/broken load event.
   setTimeout(finish, SAFETY_TIMEOUT_MS);
 })();
+
+// Kartu galeri langsung responsif saat di-hover
+document.addEventListener('pointerover', (e) => {
+  e.target.closest?.('.gallery-item.in-view')?.classList.add('is-ready');
+});

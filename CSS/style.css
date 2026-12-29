@@ -3132,3 +3132,9 @@ body.preloader-active {
   transition: transform 0.12s ease-out, opacity 0.3s ease, box-shadow 0.35s ease, border-color 0.35s ease !important;
   transition-delay: 0s !important;
 }
+
+/* Hover kartu galeri: lepas dari transisi lambat .reveal setelah pertama kali disentuh kursor */
+.gallery-item.reveal.in-view.is-ready {
+  transition: transform 0.25s ease-out, border-color 0.25s ease, box-shadow 0.25s ease !important;
+  transition-delay: 0s !important;
+}

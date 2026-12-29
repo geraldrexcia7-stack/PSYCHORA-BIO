@@ -12,10 +12,11 @@ function apply() {
     if (src !== want) img.setAttribute('src', want);
     if (item?.zoom) {
       const pos = `${item.x}% ${item.y}%`;
+      img.dataset.pos ??= img.style.objectPosition; // simpan posisi bawaan
       Object.assign(img.style, { objectPosition: pos, transformOrigin: pos, scale: item.zoom });
       img.dataset.adjusted = '1';
     } else if (img.dataset.adjusted) {
-      Object.assign(img.style, { objectPosition: '', transformOrigin: '', scale: '' });
+      Object.assign(img.style, { objectPosition: img.dataset.pos, transformOrigin: '', scale: '' });
       delete img.dataset.adjusted;
     }
   });
@@ -32,7 +33,7 @@ async function startAdmin() {
   if (auth.currentUser?.email !== 'geraldrexcia7@gmail.com') { sessionStorage.removeItem('psychora_admin'); return; }
 
   const style = document.createElement('style');
-  style.textContent = `img{pointer-events:auto!important;cursor:pointer!important}img:hover{outline:3px dashed #00d9ff}
+  style.textContent = `img{pointer-events:auto!important;cursor:pointer!important}img:hover,.gallery-item:hover{outline:2px dashed #00d9ff;outline-offset:-2px}
   .adm{position:fixed;z-index:2147483647;display:flex;gap:8px;align-items:center;padding:10px 14px;background:#110e1c;border:1px solid #6d28d9;border-radius:14px;color:#fff;font:14px system-ui}
   .adm button,.adm a{font:inherit;color:#fff;background:#6d28d9;border:0;border-radius:8px;padding:6px 10px;cursor:pointer;text-decoration:none}`;
   document.head.append(style);
