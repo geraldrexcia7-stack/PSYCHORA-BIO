@@ -29,7 +29,7 @@ async function startAdmin() {
   const fa = await import('https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js');
   const auth = fa.getAuth(app);
   await auth.authStateReady();
-  if (!auth.currentUser) { sessionStorage.removeItem('psychora_admin'); return; }
+  if (auth.currentUser?.email !== 'geraldrexcia7@gmail.com') { sessionStorage.removeItem('psychora_admin'); return; }
 
   const style = document.createElement('style');
   style.textContent = `img{pointer-events:auto!important;cursor:pointer!important}img:hover{outline:3px dashed #00d9ff}

@@ -12,6 +12,16 @@
   var loginUrl = '/LoginPAGE/HTML/mainlogin.html';
   var passwordIterations = 120000;
 
+  // Halaman login/daftar: akhiri sesi admin, supaya tidak terbawa ke guest atau user lain
+  if (loginForm || signupForm) {
+    try {
+      sessionStorage.removeItem('psychora_admin');
+      Object.keys(sessionStorage).forEach(function (key) {
+        if (key.indexOf('firebase:authUser:') === 0 && /:images$/.test(key)) sessionStorage.removeItem(key);
+      });
+    } catch (error) { /* storage tidak tersedia */ }
+  }
+
   document.querySelectorAll('.field__toggle').forEach(function (button) {
     button.addEventListener('click', function () {
       var input = document.getElementById(button.getAttribute('aria-controls'));
