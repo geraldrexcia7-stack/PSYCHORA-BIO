@@ -9,7 +9,20 @@
   body{margin:0;padding:24px;font-family:system-ui,sans-serif;background:#08080d;color:#eee}
   input,button,.pick{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid #6d28d9;background:#14101f;color:#eee}
   button,.pick{cursor:pointer}
-  #login{display:flex;flex-direction:column;gap:12px;max-width:320px;margin:15vh auto}
+  #login{box-sizing:border-box;max-width:380px;margin:10vh auto;padding:36px 30px;display:flex;flex-direction:column;gap:8px;background:#110e1c;border:1px solid #2a2440;border-radius:24px;box-shadow:0 24px 70px #6d28d933}
+  #login h1{margin:0;text-align:center;font-size:26px;letter-spacing:.18em;background:linear-gradient(90deg,#b026ff,#00d9ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+  #login p{margin:0 0 12px;text-align:center;color:#8f89a8;font-size:14px}
+  #login label{font-size:13px;color:#c9c3e0;margin-top:8px}
+  #login input{box-sizing:border-box;width:100%;border-color:#332b4f;border-radius:12px;background:#08080d}
+  #login input:focus{outline:2px solid #9d4edd;border-color:transparent}
+  .pw{position:relative}
+  .pw input{padding-right:104px}
+  .pw button{position:absolute;right:5px;top:50%;transform:translateY(-50%);padding:6px 10px;border:0;background:none;color:#a78bfa;font-size:13px}
+  #login .go{margin-top:16px;border:0;border-radius:12px;font-weight:700;color:#fff;background:linear-gradient(90deg,#6d28d9,#b026ff)}
+  #login .go:hover{filter:brightness(1.15)}
+  #login .go:disabled{opacity:.6;cursor:wait}
+  #error{min-height:20px;color:#ff7b9c;margin:8px 0 0!important}
+  #login a{text-align:center;color:#8f89a8;font-size:13px;text-decoration:none}
   #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}
   figure{margin:0;padding:12px;border:1px solid #2a2440;border-radius:12px;text-align:center}
   figure img{width:100%;height:180px;object-fit:contain}
@@ -18,12 +31,19 @@
 </style>
 </head>
 <body>
-<form id="login">
-  <h1>Admin Login</h1>
-  <input id="email" type="email" placeholder="Email admin" autocomplete="username" required>
-  <input id="pass" type="password" placeholder="Password" autocomplete="current-password" required>
-  <button>Masuk</button>
-  <a href="/LoginPAGE/HTML/mainlogin.html" style="color:#a78bfa">Kembali</a>
+<form id="login" novalidate>
+  <h1>ADMIN LOGIN</h1>
+  <p>Psychora control panel</p>
+  <label for="email">Email admin</label>
+  <input id="email" type="email" placeholder="nama@email.com" autocomplete="username">
+  <label for="pass">Password</label>
+  <div class="pw">
+    <input id="pass" type="password" placeholder="Masukkan password" autocomplete="current-password">
+    <button type="button" id="eye" aria-pressed="false">Lihat</button>
+  </div>
+  <button class="go" id="go">Masuk</button>
+  <p id="error" role="alert"></p>
+  <a href="/LoginPAGE/HTML/mainlogin.html">← Kembali ke halaman login</a>
 </form>
 <main id="panel" hidden>
   <h1>Ganti Gambar</h1>
@@ -39,12 +59,34 @@ const $ = (id) => document.getElementById(id);
 const auth = fa.getAuth(app);
 const say = (t) => { $('status').textContent = t; };
 
+$('eye').onclick = () => {
+  const show = $('pass').type === 'password';
+  $('pass').type = show ? 'text' : 'password';
+  $('eye').textContent = show ? 'Sembunyi' : 'Lihat';
+  $('eye').setAttribute('aria-pressed', show);
+};
+
+const messages = {
+  'auth/invalid-credential': 'Email atau password salah.',
+  'auth/operation-not-allowed': 'Login Email/Password belum diaktifkan di Firebase.',
+  'auth/too-many-requests': 'Terlalu banyak percobaan. Coba lagi nanti.'
+};
+
 $('login').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const email = $('email').value.trim();
+  $('error').textContent = '';
+  if (!email.includes('@')) { $('error').textContent = 'Isi dengan email admin, bukan username.'; return; }
+  if (!$('pass').value) { $('error').textContent = 'Password belum diisi.'; return; }
+  $('go').disabled = true;
+  $('go').textContent = 'Memeriksa...';
   try {
     await fa.setPersistence(auth, fa.browserSessionPersistence);
-    await fa.signInWithEmailAndPassword(auth, $('email').value, $('pass').value);
-  } catch (err) { alert('Login gagal: ' + err.code); }
+    await fa.signInWithEmailAndPassword(auth, email, $('pass').value);
+    $('pass').value = '';
+  } catch (err) { $('error').textContent = messages[err.code] || 'Login gagal: ' + err.code; }
+  $('go').disabled = false;
+  $('go').textContent = 'Masuk';
 });
 $('logout').onclick = () => fa.signOut(auth);
 
