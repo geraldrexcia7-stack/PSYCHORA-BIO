@@ -61,6 +61,11 @@ async function startAdmin() {
 
   window.addEventListener('click', (e) => {
     if (e.target.closest('.adm')) return;
+    // Navbar, menu, dan tombol kontrol bekerja biasa, walaupun ada gambar di belakangnya
+    if (e.target.closest('.nav-bar, .mobile-menu, .bgm-toggle-wrap, .modal-close, .modal-video-btn, .voice-play-btn, .scene-audio-volume, .pf-lightbox-close')) {
+      if (e.target.closest('.mobile-menu-btn')) close();
+      return;
+    }
     // Gambar pointer-events:none hanya dibuka sesaat untuk mencari target klik,
     // supaya hover dan animasi halaman sama persis dengan tampilan biasa
     const probe = document.createElement('style');
@@ -70,6 +75,9 @@ async function startAdmin() {
       .find((el) => el.tagName === 'IMG' && el.dataset.orig && el.checkVisibility({ opacityProperty: true }));
     probe.remove();
     if (!img) return;
+    // Saat popup terbuka, gambar halaman di belakangnya tidak ikut terpilih
+    const layer = e.target.closest('.modal-overlay, .pf-lightbox');
+    if (layer && !layer.contains(img)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     openEditor(img.dataset.orig);
