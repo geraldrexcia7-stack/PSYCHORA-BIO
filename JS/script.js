@@ -1361,11 +1361,12 @@ function removeVideo() {
 function showVideo(id) {
   const box = document.createElement('div');
   box.id = 'modalVideo';
-  box.style.cssText = 'position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);aspect-ratio:16/9;z-index:5;background:#000';
-  box.innerHTML = '<button type="button" aria-label="Putar video YouTube" style="width:100%;height:100%;border:0;cursor:pointer;background:url(https://i.ytimg.com/vi/' + id + '/hqdefault.jpg) center/cover">' +
+  box.style.cssText = 'position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);aspect-ratio:16/9;z-index:5';
+  box.innerHTML = '<button type="button" aria-label="Putar video YouTube" style="width:100%;height:100%;border:0;cursor:pointer;background:transparent">' +
     '<i class="fab fa-youtube" aria-hidden="true" style="font-size:72px;color:#f00;filter:drop-shadow(0 0 10px #000)"></i></button>';
   box.firstChild.addEventListener('click', () => {
     document.getElementById('voiceAudio')?.pause();
+    box.style.background = '#000';
     box.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0" title="YouTube video" ' +
       'allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0"></iframe>';
   });
