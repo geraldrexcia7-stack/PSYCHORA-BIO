@@ -1368,7 +1368,7 @@ function showVideo(id) {
     document.getElementById('voiceAudio')?.pause();
     box.style.background = '#000';
     box.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0" title="YouTube video" ' +
-      'allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0"></iframe>';
+      'allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0"></iframe>';
   });
   // Efek pop saat kursor (atau fokus keyboard) berada di logo
   const logo = box.querySelector('i');
