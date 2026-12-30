@@ -58,7 +58,8 @@ async function startAdmin() {
   const style = document.createElement('style');
   style.textContent = `body.adm-edit img{pointer-events:auto!important}body.adm-edit img:hover,body.adm-edit .gallery-item:hover{outline:2px dashed #00d9ff;outline-offset:-2px}
   body.adm-edit *:not(.adm *){cursor:crosshair!important}
-  .adm textarea{font:inherit;width:100%;box-sizing:border-box;min-height:120px;border-radius:8px;padding:8px}
+  .adm textarea{font:inherit;width:100%;box-sizing:border-box;min-height:120px;border-radius:8px;padding:8px;background:#fff!important;color:#000!important;-webkit-text-fill-color:#000!important;caret-color:#000;text-transform:none;letter-spacing:normal}
+  div.adm{box-sizing:border-box}
   .adm{position:fixed;z-index:2147483647;display:flex;gap:8px;align-items:center;padding:10px 14px;background:#110e1c;border:1px solid #6d28d9;border-radius:14px;color:#fff;font:14px system-ui}
   .adm button,.adm a{font:inherit;color:#fff;background:#6d28d9;border:0;border-radius:8px;padding:6px 10px;cursor:pointer;text-decoration:none}`;
   document.head.append(style);
