@@ -2,8 +2,25 @@
 import { app, db, fs, keyOf, loadImages } from './firebase-images.js';
 
 let images = new Map();
-const texts = new Map(); // teks asli -> teks baru
+const texts = new Map(); // posisi teks -> teks baru
 const nodes = new WeakMap(); // text node -> { orig, shown }
+
+// Alamat unik satu teks: halaman + karakter popup + posisi elemen + isi asli
+function placeOf(node, orig) {
+  const parts = [];
+  let el = node.parentElement;
+  while (el && el !== document.body) {
+    if (el.id) { parts.unshift('#' + el.id); break; }
+    const same = [...el.parentElement.children].filter((c) => c.tagName === el.tagName);
+    parts.unshift(el.tagName + same.indexOf(el));
+    el = el.parentElement;
+  }
+  const index = [...node.parentElement.childNodes].filter((n) => n.nodeType === 3).indexOf(node);
+  const label = node.parentElement.closest('#modal') && document.getElementById('modalLabel')?.firstChild;
+  const context = label ? (nodes.get(label)?.orig ?? label.nodeValue).trim() : '';
+  const page = location.pathname === '/' ? '/index.html' : location.pathname;
+  return JSON.stringify([page, context, parts.join('>'), index, orig]);
+}
 
 function applyText() {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -14,7 +31,9 @@ function applyText() {
     if (!info || node.nodeValue !== info.shown) info = { orig: node.nodeValue, shown: node.nodeValue };
     const core = info.orig.trim();
     if (!core) continue;
-    info.shown = texts.has(core) ? info.orig.replace(core, () => texts.get(core)) : info.orig;
+    // Isi popup berganti per karakter, jadi alamatnya selalu dihitung ulang
+    if (!info.at || node.parentElement.closest('#modal')) info.at = placeOf(node, core);
+    info.shown = texts.has(info.at) ? info.orig.replace(core, () => texts.get(info.at)) : info.orig;
     nodes.set(node, info);
     if (node.nodeValue !== info.shown) node.nodeValue = info.shown;
   }
@@ -42,7 +61,7 @@ function apply() {
 }
 new MutationObserver(apply).observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['src'] });
 loadImages().then((m) => {
-  m.forEach((v) => { if (v.orig) texts.set(v.orig, v.text); });
+  m.forEach((v) => { if (v.at) texts.set(v.at, v.text); });
   images = m;
   apply();
 }).catch((err) => console.error('Images:', err));
@@ -131,23 +150,24 @@ async function startAdmin() {
   function openTextEditor(info) {
     close();
     const orig = info.orig.trim();
+    const at = info.at;
     menu = document.createElement('div');
     menu.className = 'adm';
     menu.style.cssText = 'right:16px;top:90px;flex-direction:column;align-items:stretch;width:300px';
     menu.innerHTML = '<textarea></textarea><button data-a="save">Simpan</button><button data-a="reset">Reset ke awal</button><button data-a="cancel">Batal</button>';
     const area = menu.querySelector('textarea');
-    area.value = texts.get(orig) ?? orig;
+    area.value = texts.get(at) ?? orig;
     const ref = async () => {
-      const hash = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(orig));
+      const hash = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(at));
       return fs.doc(db, 'images', 't_' + [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join(''));
     };
     menu.querySelector('[data-a=cancel]').onclick = close;
     menu.querySelector('[data-a=save]').onclick = () => {
       const text = area.value.trim();
       if (!text) { status.textContent = 'Teks tidak boleh kosong.'; return; }
-      save(async () => fs.setDoc(await ref(), { orig, text }), () => texts.set(orig, text));
+      save(async () => fs.setDoc(await ref(), { at, orig, text }), () => texts.set(at, text));
     };
-    menu.querySelector('[data-a=reset]').onclick = () => save(async () => fs.deleteDoc(await ref()), () => texts.delete(orig));
+    menu.querySelector('[data-a=reset]').onclick = () => save(async () => fs.deleteDoc(await ref()), () => texts.delete(at));
     document.body.append(menu);
     area.focus();
   }
