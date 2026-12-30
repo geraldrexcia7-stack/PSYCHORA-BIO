@@ -16,8 +16,9 @@ function placeOf(node, orig) {
     el = el.parentElement;
   }
   const index = [...node.parentElement.childNodes].filter((n) => n.nodeType === 3).indexOf(node);
-  const label = node.parentElement.closest('#modal') && document.getElementById('modalLabel')?.firstChild;
-  const context = label ? (nodes.get(label)?.orig ?? label.nodeValue).trim() : '';
+  const modal = node.parentElement.closest('#modal');
+  const label = modal && document.getElementById('modalLabel')?.firstChild;
+  const context = modal?.dataset.entry || (label ? (nodes.get(label)?.orig ?? label.nodeValue).trim() : '');
   const page = location.pathname === '/' ? '/index.html' : location.pathname;
   return JSON.stringify([page, context, parts.join('>'), index, orig]);
 }
@@ -39,13 +40,26 @@ function applyText() {
   }
 }
 
+// Gambar arsip punya kunci sendiri, terpisah dari gambar character file
+function keyFor(img) {
+  const entry = img.closest('[data-entry]')?.dataset.entry;
+  return keyOf(entry ? `/${entry}/${img.dataset.orig}` : img.dataset.orig);
+}
+
 function apply() {
   applyText();
   document.querySelectorAll('img[src]').forEach((img) => {
     const src = img.getAttribute('src');
     if (!src.startsWith('data:')) img.dataset.orig = src;
     if (!img.dataset.orig) return;
-    const item = images.get(keyOf(img.dataset.orig));
+    const key = keyFor(img);
+    if (img.dataset.key !== key) { // popup berpindah gambar: buang pengaturan lama
+      if (img.dataset.adjusted) Object.assign(img.style, { transformOrigin: '', scale: '' });
+      delete img.dataset.adjusted;
+      delete img.dataset.pos;
+      img.dataset.key = key;
+    }
+    const item = images.get(key);
     const want = item?.data || img.dataset.orig;
     if (src !== want) img.setAttribute('src', want);
     if (item?.zoom) {
@@ -128,7 +142,7 @@ async function startAdmin() {
     if (!img) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    openEditor(img.dataset.orig);
+    openEditor(img.dataset.key);
   }, true);
 
   // Cari teks tepat di bawah kursor (tombol 1 karakter seperti X tetap berfungsi)
@@ -172,9 +186,8 @@ async function startAdmin() {
     area.focus();
   }
 
-  function openEditor(orig) {
+  function openEditor(key) {
     close();
-    const key = keyOf(orig);
     const ref = fs.doc(db, 'images', key);
     const before = images.get(key);
     const draft = { x: 50, y: 50, zoom: 1, ...before };

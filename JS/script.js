@@ -104,6 +104,7 @@ function openModal(charId, elOrOverrides, maybeOverrides) {
   if (!overrides || !('voice' in overrides)) {
     if (el && el.dataset.voice) data.voice = el.dataset.voice;
   }
+  delete document.getElementById('modal').dataset.entry; // character file
   const modalImg = document.getElementById('modalImage');
   
   modalImg.classList.remove('img-broken');
@@ -158,7 +159,6 @@ function openModal(charId, elOrOverrides, maybeOverrides) {
 
   setupSceneAudioControls(!!data.sceneOnly);
   setupVoicePlayer(data.voice);
-  setupVideo(data.youtube);
 }
 
 function setupSceneAudioControls(isSceneOnly) {
@@ -375,37 +375,7 @@ document.querySelectorAll('.char-card[data-voice]').forEach((card) => {
   });
 });
 
-// Gambar popup jadi thumbnail; iframe YouTube baru dimuat setelah tombol diklik
-function setupVideo(id) {
-  const wrap = document.getElementById('modalImageWrap');
-  wrap.classList.remove('video-playing');
-  wrap.querySelectorAll('.modal-video, .modal-video-btn').forEach((el) => el.remove());
-  if (!id) return;
-
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'modal-video-btn';
-  btn.setAttribute('aria-label', 'Tonton video di YouTube');
-  btn.innerHTML = '<svg viewBox="0 0 68 48" aria-hidden="true"><rect width="68" height="48" rx="12" fill="#ff0000"/><path d="M27 14v20l18-10z" fill="#fff"/></svg>';
-  btn.onclick = () => {
-    stopVoice();
-    document.querySelectorAll('audio').forEach((a) => a.pause());
-    const frame = document.createElement('iframe');
-    frame.className = 'modal-video';
-    frame.title = 'Video anime Psychora';
-    frame.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
-    frame.allowFullscreen = true;
-    frame.referrerPolicy = 'strict-origin-when-cross-origin';
-    frame.src = `https://www.youtube.com/embed/${id}?autoplay=1&rel=0&playsinline=1`;
-    wrap.classList.add('video-playing');
-    wrap.append(frame);
-    btn.remove();
-  };
-  wrap.append(btn);
-}
-
 function closeModal() {
-  setupVideo(null);
   document.getElementById('modal').classList.remove('active');
   document.body.style.overflow = '';
 }
@@ -455,17 +425,33 @@ function getFirebase() {
   return firebasePromise;
 }
 
-// Satu dokumen per pengunjung: votes/{uid}. Vote baru menimpa pilihan lama.
+async function loadCounts() {
+  const { db, fs } = await getFirebase();
+  const entries = await Promise.all(Object.keys(POLL_BASELINE).map(async (name) => {
+    const q = fs.query(fs.collection(db, 'votes'), fs.where('character', '==', name));
+    const snap = await fs.getCountFromServer(q);
+    return [name, POLL_BASELINE[name] + snap.data().count];
+  }));
+  return Object.fromEntries(entries);
+}
+
+// Satu dokumen per pengunjung: votes/{uid}. Mengembalikan karakter yang tercatat.
 async function castVote(character) {
   const { auth, signIn, db, fs } = await getFirebase();
   await auth.authStateReady();
   const user = auth.currentUser || (await signIn(auth)).user;
-  await fs.setDoc(fs.doc(db, 'votes', user.uid), { character, createdAt: fs.serverTimestamp() });
+  const ref = fs.doc(db, 'votes', user.uid);
+  const existing = await fs.getDoc(ref);
+  if (existing.exists()) return existing.data().character;
+  await fs.setDoc(ref, { character, createdAt: fs.serverTimestamp() });
+  return character;
 }
 
 function showCounts(counts) {
   renderPollResults(counts);
   safeStorage('set', POLL_CACHE_KEY, JSON.stringify({ counts }));
+  pollLoaded = true;
+  pollLastFetch = Date.now();
 }
 
 const POLL_STORAGE_KEY = 'psychora_voted_character';
@@ -513,51 +499,34 @@ function renderPollResults(counts, total, percentages) {
   pollTotal.textContent = total > 0 ? `${total} total votes` : 'Be the first to vote!';
 }
 
-function markVote(character) {
+function lockPoll(votedCharacter) {
   pollCards.forEach((card) => {
-    const mine = card.dataset.character === character;
-    card.classList.toggle('voted', mine);
-    card.setAttribute('aria-pressed', mine);
+    card.disabled = true;
+    card.classList.toggle('voted', card.dataset.character === votedCharacter);
   });
 }
 
-let pollListening = false;
-let pollVoting = false;
-let myVote = null;
+let pollLoaded = false;
+let pollFetching = false;
+let pollLastFetch = 0;
 
-// Hasil real-time: Firestore mengirim perubahan setiap ada yang vote atau ganti vote
-async function startLivePoll() {
-  if (pollListening) return;
-  pollListening = true;
-  const fail = (err) => {
-    console.error('Poll:', err);
-    pollListening = false;
-    pollTotal.textContent = 'Live results unavailable right now. Scroll back here to retry.';
-  };
+async function fetchPollResults() {
+  if (pollFetching) return;
+  pollFetching = true;
   try {
-    const { auth, db, fs } = await getFirebase();
-    await auth.authStateReady();
-    fs.onSnapshot(fs.collection(db, 'votes'), (snap) => {
-      const counts = { ...POLL_BASELINE };
-      snap.forEach((d) => {
-        const { character } = d.data();
-        if (character in counts) counts[character]++;
-        if (d.id === auth.currentUser?.uid) {
-          myVote = character;
-          safeStorage('set', POLL_STORAGE_KEY, character);
-          markVote(character);
-        }
-      });
-      showCounts(counts);
-    }, fail);
-  } catch (err) { fail(err); }
+    showCounts(await loadCounts());
+  } catch (err) {
+    console.error('Poll:', err);
+    if (!pollLoaded) pollTotal.textContent = 'Live results unavailable right now. Scroll back here to retry.';
+  }
+  pollFetching = false;
 }
 
 if (pollCards.length) {
-  myVote = safeStorage('get', POLL_STORAGE_KEY);
-  if (myVote) {
-    markVote(myVote);
-    pollStatus.textContent = 'Tap another character to change your vote.';
+  const alreadyVoted = safeStorage('get', POLL_STORAGE_KEY);
+  if (alreadyVoted) {
+    lockPoll(alreadyVoted);
+    pollStatus.textContent = 'You already voted. Thanks for participating!';
   }
 
   // Tampilkan hasil terakhir dari cache dulu supaya persentase langsung terlihat.
@@ -566,38 +535,64 @@ if (pollCards.length) {
     if (cached && cached.counts) renderPollResults(cached.counts, cached.total, cached.percentages);
   } catch (e) { /* cache rusak: abaikan */ }
 
-  // Mulai mendengarkan saat section vote terlihat (hemat kuota baca Firestore).
+  // Ambil data terbaru setelah halaman idle, lalu segarkan lagi tiap section vote terlihat.
+  const startPollFetch = () => fetchPollResults();
+  if ('requestIdleCallback' in window) requestIdleCallback(startPollFetch, { timeout: 2500 });
+  else setTimeout(startPollFetch, 800);
+
   const pollSection = document.getElementById('poll');
   if (pollSection && 'IntersectionObserver' in window) {
     new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting) startLivePoll();
+      if (entries[0].isIntersecting && (!pollLoaded || Date.now() - pollLastFetch > 60000)) {
+        fetchPollResults();
+      }
     }, { threshold: 0.2 }).observe(pollSection);
-  } else {
-    startLivePoll();
+  }
+
+  // Diagonal slider is hover-driven on desktop (pure CSS). On touch devices
+  // there's no hover, so the first tap just expands/previews a card instead
+  // of instantly casting a vote — the second tap on an already-expanded
+  // card goes through to the real vote handler below.
+  const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  if (!canHover) {
+    pollCards.forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (card.disabled) return;
+        if (!card.classList.contains('is-active')) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          pollCards.forEach((c) => c.classList.remove('is-active'));
+          card.classList.add('is-active');
+        }
+      });
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.poll-card')) {
+        pollCards.forEach((c) => c.classList.remove('is-active'));
+      }
+    });
   }
 
   pollCards.forEach((card) => {
     card.addEventListener('click', async () => {
+      if (safeStorage('get', POLL_STORAGE_KEY)) return;
       const character = card.dataset.character;
-      if (pollVoting || character === myVote) return;
-      const previous = myVote;
-      pollVoting = true;
-      myVote = character;
-      markVote(character);
+
       pollStatus.textContent = 'Submitting your vote...';
+      pollCards.forEach((c) => { c.disabled = true; });
 
       try {
-        await castVote(character);
-        safeStorage('set', POLL_STORAGE_KEY, character);
-        pollStatus.textContent = previous ? 'Vote changed!' : 'Thanks for voting!';
-        startLivePoll();
+        const recorded = await castVote(character);
+        safeStorage('set', POLL_STORAGE_KEY, recorded);
+        lockPoll(recorded);
+        pollStatus.textContent = 'Thanks for voting!';
       } catch (err) {
         console.error('Vote:', err);
-        myVote = previous;
-        markVote(previous);
         pollStatus.textContent = 'Failed to submit vote. Please try again.';
+        pollCards.forEach((c) => { c.disabled = false; });
+        return;
       }
-      pollVoting = false;
+      try { showCounts(await loadCounts()); } catch (e) { console.error('Poll:', e); }
     });
   });
 }
@@ -883,8 +878,7 @@ const galleryItems = [
     fullImage: true,
     accent: 'gold',
     sceneOnly: true,
-    voice: 'assetbio/Audio/Kara-&-SarakoXmas.MP3',
-    youtube: 'qKxyq5tKQwk'
+    voice: 'assetbio/Audio/Kara-&-SarakoXmas.MP3'
   },
   {
     img: 'assetbio/Shiro-cafe.png',
@@ -930,6 +924,7 @@ galleryItems.forEach((item, i) => {
   const div = document.createElement('div');
   div.className = 'gallery-item reveal' + accentClass;
   div.style.transitionDelay = (i * 0.08) + 's';
+  div.dataset.entry = 'arsip-' + i; // setiap arsip berdiri sendiri
   const hasQuietHoursAudio = item.name === 'KARA SEIRO' && item.tag === 'QUIET HOURS';
   div.innerHTML =
     '<img src="' + item.img + '" alt="' + item.name + ' — ' + item.tag + '" loading="lazy" decoding="async" style="object-position: ' + item.pos + '">' +
@@ -942,25 +937,29 @@ galleryItems.forEach((item, i) => {
   const galleryImg = div.querySelector('img');
   galleryImg.addEventListener('error', () => handleImgError(galleryImg), { once: true });
   div.addEventListener('click', () => {
-    const base = characterData[item.charId] || {};
+    const nomor = 'ARCHIVE // ' + String(i + 1).padStart(2, '0');
     openModal(item.charId, {
       image: item.img,
       imageClass: item.accent === 'cyan' ? 'cyan' : (item.accent === 'emerald' ? 'emerald' : (item.accent === 'gold' ? 'gold' : '')),
       name: item.name,
-      label: item.label || base.label || '',
-      nameJp: item.nameJp || base.nameJp || '',
+      label: nomor,
+      nameJp: item.nameJp || '',
       nameJpWhite: !!item.nameJpWhite,
       alias: item.tag,
-      quote: item.quote || base.quote || '',
+      quote: item.quote || '"Tulis kutipan adegan di sini."',
       pos: item.pos || 'center top',
-      description: item.description || null,
+      description: item.description || 'Tulis catatan adegan di sini.',
       sceneDialogue: item.sceneDialogue || null,
       sceneOnly: !!item.sceneOnly,
       fullImage: !!item.fullImage,
-      num: item.num || base.num || '',
+      num: item.num || nomor,
       decoWhite: !!item.decoWhite,
-      youtube: item.youtube || null,
       voice: item.voice || (hasQuietHoursAudio ? 'assetbio/Audio/Kara_tease2.MP3' : null)
+    });
+    document.getElementById('modal').dataset.entry = div.dataset.entry;
+    // Arsip hanya berisi catatan adegan, tanpa biodata karakter
+    document.querySelectorAll('.modal-info > .modal-section').forEach((section, n) => {
+      if (n > 0) section.style.display = 'none';
     });
   });
   galleryGrid.appendChild(div);
@@ -975,6 +974,15 @@ galleryItems.forEach((item, i) => {
 document.addEventListener('gesturestart', function (e) {
   e.preventDefault();
 });
+
+let lastTouchEnd = 0;
+document.addEventListener('touchend', function (event) {
+  const now = (new Date()).getTime();
+  if (now - lastTouchEnd <= 300) {
+    event.preventDefault();
+  }
+  lastTouchEnd = now;
+}, false);
 
 (function initInteractiveCursor() {
   if (window.matchMedia('(hover: none) and (pointer: coarse)').matches) return;
