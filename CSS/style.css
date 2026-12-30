@@ -3165,15 +3165,3 @@ body.preloader-active {
   .poll-card-art { transition: transform 0.2s ease-out !important; }
   .poll-card:active { opacity: 0.8; }
 }
-
-/* HP: kartu karakter langsung merespons saat ditekan, tanpa efek hover yang berat */
-@media (hover: none) and (pointer: coarse) {
-  .char-card { box-shadow: none !important; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-  .char-card .char-card-image img { filter: none !important; transform: none !important; transition: none !important; }
-  .char-card .char-card-glow { display: none; }
-  .char-card .char-name { text-shadow: none !important; }
-  .char-card .char-view-btn { opacity: 1; transform: none; transition: none; }
-  .char-card.reveal.in-view:active { transform: scale(0.98) !important; transition: transform 0.1s ease-out !important; transition-delay: 0s !important; }
-  .modal-overlay, .modal-content { transition-duration: 0.2s; }
-  .modal-image::before { display: none; }
-}
