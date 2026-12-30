@@ -415,11 +415,15 @@ const POLL_BASELINE = { sarako: 18, shiro: 12, kara: 4 };
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/12.0.0/';
 
 let firebasePromise = null;
+function safeStorageGoogle() {
+  try { return sessionStorage.getItem('psychora_google') === 'true'; } catch (e) { return false; }
+}
 function getFirebase() {
   if (!firebasePromise) {
     firebasePromise = Promise.all(['app', 'auth', 'firestore'].map((m) => import(`${FIREBASE_SDK}firebase-${m}.js`)))
       .then(([appMod, auth, fs]) => {
-        const app = appMod.initializeApp(FIREBASE_CONFIG, 'poll');
+        // Login Google: pakai sesi akunnya supaya vote sama di semua perangkat
+        const app = appMod.initializeApp(FIREBASE_CONFIG, safeStorageGoogle() ? 'login' : 'poll');
         return { auth: auth.getAuth(app), signIn: auth.signInAnonymously, db: fs.getFirestore(app), fs };
       })
       .catch((err) => { firebasePromise = null; throw err; });
@@ -516,12 +520,41 @@ async function fetchPollResults() {
   if (pollFetching) return;
   pollFetching = true;
   try {
-    showCounts(await loadCounts());
+    await watchPoll();
   } catch (err) {
-    console.error('Poll:', err);
-    if (!pollLoaded) pollTotal.textContent = 'Live results unavailable right now. Scroll back here to retry.';
+    pollError(err);
   }
-  pollFetching = false;
+}
+
+function pollError(err) {
+  console.error('Poll:', err);
+  pollFetching = false; // boleh dicoba lagi
+  if (!pollLoaded) pollTotal.textContent = 'Live results unavailable right now. Scroll back here to retry.';
+}
+
+// Real-time: hitungan dan pilihan milik sendiri ikut berubah tanpa refresh
+async function watchPoll() {
+  const { auth, db, fs } = await getFirebase();
+  await auth.authStateReady();
+  fs.onSnapshot(fs.collection(db, 'votes'), (snap) => {
+    const counts = { ...POLL_BASELINE };
+    let mine = null;
+    snap.docs.forEach((d) => {
+      const name = d.data().character;
+      if (name in counts) counts[name] += 1;
+      if (d.id === auth.currentUser?.uid) mine = name;
+    });
+    showCounts(counts);
+    if (mine) {
+      if (mine !== safeStorage('get', POLL_STORAGE_KEY)) pollStatus.textContent = 'Your vote: ' + mine.toUpperCase() + '. Tap another character to change it.';
+      safeStorage('set', POLL_STORAGE_KEY, mine);
+      lockPoll(mine);
+    } else if (safeStorageGoogle() && !snap.metadata.fromCache) {
+      safeStorage('set', POLL_STORAGE_KEY, ''); // akun ini belum pernah vote
+      lockPoll('');
+      pollStatus.textContent = 'Choose your character.';
+    }
+  }, pollError);
 }
 
 if (pollCards.length) {
