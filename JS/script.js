@@ -1370,5 +1370,15 @@ function showVideo(id) {
     box.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0" title="YouTube video" ' +
       'allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0"></iframe>';
   });
+  // Efek pop saat kursor (atau fokus keyboard) berada di logo
+  const logo = box.querySelector('i');
+  logo.style.transition = 'transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.25s ease';
+  const pop = (on) => {
+    logo.style.transform = on ? 'scale(1.25)' : '';
+    logo.style.filter = on ? 'drop-shadow(0 0 18px rgba(255,0,0,0.85))' : 'drop-shadow(0 0 10px #000)';
+  };
+  ['pointerenter', 'focus'].forEach((type) => (type === 'focus' ? box.firstChild : logo).addEventListener(type, () => pop(true)));
+  logo.addEventListener('pointerleave', () => pop(false));
+  box.firstChild.addEventListener('blur', () => pop(false));
   document.getElementById('modalImageWrap').appendChild(box);
 }
