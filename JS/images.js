@@ -1,5 +1,5 @@
 // Tampilkan gambar unggahan admin, dan aktifkan mode edit untuk admin
-import { app, db, fs, keyOf, loadImages } from './firebase-images.js';
+import { app, db, fs, keyOf } from './firebase-images.js';
 
 let images = new Map();
 const texts = new Map(); // posisi teks -> teks baru
@@ -74,11 +74,13 @@ function apply() {
   });
 }
 new MutationObserver(apply).observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['src'] });
-loadImages().then((m) => {
-  m.forEach((v) => { if (v.at) texts.set(v.at, v.text); });
-  images = m;
+// Real-time: setiap perubahan admin langsung tampil di semua pengunjung
+fs.onSnapshot(fs.collection(db, 'images'), (snap) => {
+  images = new Map(snap.docs.map((d) => [d.id, d.data()]));
+  texts.clear();
+  images.forEach((v) => { if (v.at) texts.set(v.at, v.text); });
   apply();
-}).catch((err) => console.error('Images:', err));
+}, (err) => console.error('Images:', err));
 
 if (sessionStorage.getItem('psychora_admin') === 'true') startAdmin();
 
