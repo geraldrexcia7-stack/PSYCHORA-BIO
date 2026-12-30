@@ -444,7 +444,7 @@ async function castVote(character) {
   const user = auth.currentUser || (await signIn(auth)).user;
   const ref = fs.doc(db, 'votes', user.uid);
   const existing = await fs.getDoc(ref);
-  if (existing.exists()) return existing.data().character;
+  if (existing.exists() && existing.data().character === character) return character;
   await fs.setDoc(ref, { character, createdAt: fs.serverTimestamp() });
   return character;
 }
@@ -503,7 +503,7 @@ function renderPollResults(counts, total, percentages) {
 
 function lockPoll(votedCharacter) {
   pollCards.forEach((card) => {
-    card.disabled = true;
+    card.disabled = card.dataset.character === votedCharacter; // pilihan lain tetap bisa diklik
     card.classList.toggle('voted', card.dataset.character === votedCharacter);
   });
 }
@@ -528,7 +528,7 @@ if (pollCards.length) {
   const alreadyVoted = safeStorage('get', POLL_STORAGE_KEY);
   if (alreadyVoted) {
     lockPoll(alreadyVoted);
-    pollStatus.textContent = 'You already voted. Thanks for participating!';
+    pollStatus.textContent = 'You already voted. Tap another character to change your vote.';
   }
 
   // Tampilkan hasil terakhir dari cache dulu supaya persentase langsung terlihat.
@@ -577,8 +577,9 @@ if (pollCards.length) {
 
   pollCards.forEach((card) => {
     card.addEventListener('click', async () => {
-      if (safeStorage('get', POLL_STORAGE_KEY)) return;
+      const previous = safeStorage('get', POLL_STORAGE_KEY);
       const character = card.dataset.character;
+      if (previous === character) return;
 
       pollStatus.textContent = 'Submitting your vote...';
       pollCards.forEach((c) => { c.disabled = true; });
@@ -587,11 +588,13 @@ if (pollCards.length) {
         const recorded = await castVote(character);
         safeStorage('set', POLL_STORAGE_KEY, recorded);
         lockPoll(recorded);
-        pollStatus.textContent = 'Thanks for voting!';
+        pollStatus.textContent = previous ? 'Your vote has been changed!' : 'Thanks for voting!';
+        pollCards.forEach((c) => c.classList.remove('is-active'));
       } catch (err) {
         console.error('Vote:', err);
         pollStatus.textContent = 'Failed to submit vote. Please try again.';
-        pollCards.forEach((c) => { c.disabled = false; });
+        if (previous) lockPoll(previous);
+        else pollCards.forEach((c) => { c.disabled = false; });
         return;
       }
       try { showCounts(await loadCounts()); } catch (e) { console.error('Poll:', e); }
