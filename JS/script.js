@@ -104,8 +104,6 @@ function openModal(charId, elOrOverrides, maybeOverrides) {
   if (!overrides || !('voice' in overrides)) {
     if (el && el.dataset.voice) data.voice = el.dataset.voice;
   }
-  delete document.getElementById('modal').dataset.entry; // character file
-  removeVideo();
   const modalImg = document.getElementById('modalImage');
   
   modalImg.classList.remove('img-broken');
@@ -149,7 +147,8 @@ function openModal(charId, elOrOverrides, maybeOverrides) {
   }
   const modalSections = document.querySelectorAll('.modal-info > .modal-section');
   modalSections.forEach((section, index) => {
-    section.style.display = data.sceneOnly && index > 0 ? 'none' : '';
+    // index 0 = Scene Note: tampil/sembunyinya sudah diatur di atas
+    if (index > 0) section.style.display = data.sceneOnly ? 'none' : '';
   });
   document.getElementById('modalBio').textContent = data.bio;
   document.getElementById('modalPersonality').textContent = data.personality;
@@ -160,6 +159,7 @@ function openModal(charId, elOrOverrides, maybeOverrides) {
 
   setupSceneAudioControls(!!data.sceneOnly);
   setupVoicePlayer(data.voice);
+  setupVideo(data.youtube);
 }
 
 function setupSceneAudioControls(isSceneOnly) {
@@ -376,8 +376,37 @@ document.querySelectorAll('.char-card[data-voice]').forEach((card) => {
   });
 });
 
+// Gambar popup jadi thumbnail; iframe YouTube baru dimuat setelah tombol diklik
+function setupVideo(id) {
+  const wrap = document.getElementById('modalImageWrap');
+  wrap.classList.remove('video-playing');
+  wrap.querySelectorAll('.modal-video, .modal-video-btn').forEach((el) => el.remove());
+  if (!id) return;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'modal-video-btn';
+  btn.setAttribute('aria-label', 'Tonton video di YouTube');
+  btn.innerHTML = '<svg viewBox="0 0 68 48" aria-hidden="true"><rect width="68" height="48" rx="12" fill="#ff0000"/><path d="M27 14v20l18-10z" fill="#fff"/></svg>';
+  btn.onclick = () => {
+    stopVoice();
+    document.querySelectorAll('audio').forEach((a) => a.pause());
+    const frame = document.createElement('iframe');
+    frame.className = 'modal-video';
+    frame.title = 'Video anime Psychora';
+    frame.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = 'strict-origin-when-cross-origin';
+    frame.src = `https://www.youtube.com/embed/${id}?autoplay=1&rel=0&playsinline=1`;
+    wrap.classList.add('video-playing');
+    wrap.append(frame);
+    btn.remove();
+  };
+  wrap.append(btn);
+}
+
 function closeModal() {
-  removeVideo();
+  setupVideo(null);
   document.getElementById('modal').classList.remove('active');
   document.body.style.overflow = '';
 }
@@ -415,15 +444,11 @@ const POLL_BASELINE = { sarako: 18, shiro: 12, kara: 4 };
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/12.0.0/';
 
 let firebasePromise = null;
-function safeStorageGoogle() {
-  try { return sessionStorage.getItem('psychora_google') === 'true'; } catch (e) { return false; }
-}
 function getFirebase() {
   if (!firebasePromise) {
     firebasePromise = Promise.all(['app', 'auth', 'firestore'].map((m) => import(`${FIREBASE_SDK}firebase-${m}.js`)))
       .then(([appMod, auth, fs]) => {
-        // Login Google: pakai sesi akunnya supaya vote sama di semua perangkat
-        const app = appMod.initializeApp(FIREBASE_CONFIG, safeStorageGoogle() ? 'login' : 'poll');
+        const app = appMod.initializeApp(FIREBASE_CONFIG, 'poll');
         return { auth: auth.getAuth(app), signIn: auth.signInAnonymously, db: fs.getFirestore(app), fs };
       })
       .catch((err) => { firebasePromise = null; throw err; });
@@ -431,33 +456,17 @@ function getFirebase() {
   return firebasePromise;
 }
 
-async function loadCounts() {
-  const { db, fs } = await getFirebase();
-  const entries = await Promise.all(Object.keys(POLL_BASELINE).map(async (name) => {
-    const q = fs.query(fs.collection(db, 'votes'), fs.where('character', '==', name));
-    const snap = await fs.getCountFromServer(q);
-    return [name, POLL_BASELINE[name] + snap.data().count];
-  }));
-  return Object.fromEntries(entries);
-}
-
-// Satu dokumen per pengunjung: votes/{uid}. Mengembalikan karakter yang tercatat.
+// Satu dokumen per pengunjung: votes/{uid}. Vote baru menimpa pilihan lama.
 async function castVote(character) {
   const { auth, signIn, db, fs } = await getFirebase();
   await auth.authStateReady();
   const user = auth.currentUser || (await signIn(auth)).user;
-  const ref = fs.doc(db, 'votes', user.uid);
-  const existing = await fs.getDoc(ref);
-  if (existing.exists() && existing.data().character === character) return character;
-  await fs.setDoc(ref, { character, createdAt: fs.serverTimestamp() });
-  return character;
+  await fs.setDoc(fs.doc(db, 'votes', user.uid), { character, createdAt: fs.serverTimestamp() });
 }
 
 function showCounts(counts) {
   renderPollResults(counts);
   safeStorage('set', POLL_CACHE_KEY, JSON.stringify({ counts }));
-  pollLoaded = true;
-  pollLastFetch = Date.now();
 }
 
 const POLL_STORAGE_KEY = 'psychora_voted_character';
@@ -505,63 +514,51 @@ function renderPollResults(counts, total, percentages) {
   pollTotal.textContent = total > 0 ? `${total} total votes` : 'Be the first to vote!';
 }
 
-function lockPoll(votedCharacter) {
+function markVote(character) {
   pollCards.forEach((card) => {
-    card.disabled = card.dataset.character === votedCharacter; // pilihan lain tetap bisa diklik
-    card.classList.toggle('voted', card.dataset.character === votedCharacter);
+    const mine = card.dataset.character === character;
+    card.classList.toggle('voted', mine);
+    card.setAttribute('aria-pressed', mine);
   });
 }
 
-let pollLoaded = false;
-let pollFetching = false;
-let pollLastFetch = 0;
+let pollListening = false;
+let pollVoting = false;
+let myVote = null;
 
-async function fetchPollResults() {
-  if (pollFetching) return;
-  pollFetching = true;
+// Hasil real-time: Firestore mengirim perubahan setiap ada yang vote atau ganti vote
+async function startLivePoll() {
+  if (pollListening) return;
+  pollListening = true;
+  const fail = (err) => {
+    console.error('Poll:', err);
+    pollListening = false;
+    pollTotal.textContent = 'Live results unavailable right now. Scroll back here to retry.';
+  };
   try {
-    await watchPoll();
-  } catch (err) {
-    pollError(err);
-  }
-}
-
-function pollError(err) {
-  console.error('Poll:', err);
-  pollFetching = false; // boleh dicoba lagi
-  if (!pollLoaded) pollTotal.textContent = 'Live results unavailable right now. Scroll back here to retry.';
-}
-
-// Real-time: hitungan dan pilihan milik sendiri ikut berubah tanpa refresh
-async function watchPoll() {
-  const { auth, db, fs } = await getFirebase();
-  await auth.authStateReady();
-  fs.onSnapshot(fs.collection(db, 'votes'), (snap) => {
-    const counts = { ...POLL_BASELINE };
-    let mine = null;
-    snap.docs.forEach((d) => {
-      const name = d.data().character;
-      if (name in counts) counts[name] += 1;
-      if (d.id === auth.currentUser?.uid) mine = name;
-    });
-    showCounts(counts);
-    if (mine) {
-      if (mine !== safeStorage('get', POLL_STORAGE_KEY)) pollStatus.textContent = 'Your vote: ' + mine.toUpperCase() + '. Tap another character to change it.';
-      safeStorage('set', POLL_STORAGE_KEY, mine);
-      lockPoll(mine);
-    } else if (safeStorageGoogle() && !snap.metadata.fromCache) {
-      safeStorage('set', POLL_STORAGE_KEY, ''); // akun ini belum pernah vote
-      lockPoll('');
-      pollStatus.textContent = 'Choose your character.';
-    }
-  }, pollError);
+    const { auth, db, fs } = await getFirebase();
+    await auth.authStateReady();
+    fs.onSnapshot(fs.collection(db, 'votes'), (snap) => {
+      const counts = { ...POLL_BASELINE };
+      snap.forEach((d) => {
+        const { character } = d.data();
+        if (character in counts) counts[character]++;
+        if (d.id === auth.currentUser?.uid) {
+          myVote = character;
+          safeStorage('set', POLL_STORAGE_KEY, character);
+          markVote(character);
+        }
+      });
+      showCounts(counts);
+    }, fail);
+  } catch (err) { fail(err); }
 }
 
 if (pollCards.length) {
-  const alreadyVoted = safeStorage('get', POLL_STORAGE_KEY);
-  if (alreadyVoted) {
-    lockPoll(alreadyVoted);
-    pollStatus.textContent = 'You already voted. Tap another character to change your vote.';
+  myVote = safeStorage('get', POLL_STORAGE_KEY);
+  if (myVote) {
+    markVote(myVote);
+    pollStatus.textContent = 'Tap another character to change your vote.';
   }
 
   // Tampilkan hasil terakhir dari cache dulu supaya persentase langsung terlihat.
@@ -570,67 +567,38 @@ if (pollCards.length) {
     if (cached && cached.counts) renderPollResults(cached.counts, cached.total, cached.percentages);
   } catch (e) { /* cache rusak: abaikan */ }
 
-  // Ambil data terbaru setelah halaman idle, lalu segarkan lagi tiap section vote terlihat.
-  const startPollFetch = () => fetchPollResults();
-  if ('requestIdleCallback' in window) requestIdleCallback(startPollFetch, { timeout: 2500 });
-  else setTimeout(startPollFetch, 800);
-
+  // Mulai mendengarkan saat section vote terlihat (hemat kuota baca Firestore).
   const pollSection = document.getElementById('poll');
   if (pollSection && 'IntersectionObserver' in window) {
     new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting && (!pollLoaded || Date.now() - pollLastFetch > 60000)) {
-        fetchPollResults();
-      }
+      if (entries[0].isIntersecting) startLivePoll();
     }, { threshold: 0.2 }).observe(pollSection);
-  }
-
-  // Diagonal slider is hover-driven on desktop (pure CSS). On touch devices
-  // there's no hover, so the first tap just expands/previews a card instead
-  // of instantly casting a vote — the second tap on an already-expanded
-  // card goes through to the real vote handler below.
-  const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-  if (!canHover) {
-    pollCards.forEach((card) => {
-      card.addEventListener('click', (e) => {
-        if (card.disabled) return;
-        if (!card.classList.contains('is-active')) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          pollCards.forEach((c) => c.classList.remove('is-active'));
-          card.classList.add('is-active');
-        }
-      });
-    });
-    document.addEventListener('click', (e) => {
-      if (!e.target.closest('.poll-card')) {
-        pollCards.forEach((c) => c.classList.remove('is-active'));
-      }
-    });
+  } else {
+    startLivePoll();
   }
 
   pollCards.forEach((card) => {
     card.addEventListener('click', async () => {
-      const previous = safeStorage('get', POLL_STORAGE_KEY);
       const character = card.dataset.character;
-      if (previous === character) return;
-
+      if (pollVoting || character === myVote) return;
+      const previous = myVote;
+      pollVoting = true;
+      myVote = character;
+      markVote(character);
       pollStatus.textContent = 'Submitting your vote...';
-      pollCards.forEach((c) => { c.disabled = true; });
 
       try {
-        const recorded = await castVote(character);
-        safeStorage('set', POLL_STORAGE_KEY, recorded);
-        lockPoll(recorded);
-        pollStatus.textContent = previous ? 'Your vote has been changed!' : 'Thanks for voting!';
-        pollCards.forEach((c) => c.classList.remove('is-active'));
+        await castVote(character);
+        safeStorage('set', POLL_STORAGE_KEY, character);
+        pollStatus.textContent = previous ? 'Vote changed!' : 'Thanks for voting!';
+        startLivePoll();
       } catch (err) {
         console.error('Vote:', err);
+        myVote = previous;
+        markVote(previous);
         pollStatus.textContent = 'Failed to submit vote. Please try again.';
-        if (previous) lockPoll(previous);
-        else pollCards.forEach((c) => { c.disabled = false; });
-        return;
       }
-      try { showCounts(await loadCounts()); } catch (e) { console.error('Poll:', e); }
+      pollVoting = false;
     });
   });
 }
@@ -905,7 +873,6 @@ const galleryItems = [
   },
   {
     img: 'assetbio/Sarako-and-Kara-PreWinter.jpg',
-    youtube: 'qKxyq5tKQwk',
     name: 'KARA & SARAKO',
     tag: 'WINTER MISCHIEF',
     label: 'SCENE FILE // WINTER EVENING',
@@ -917,7 +884,8 @@ const galleryItems = [
     fullImage: true,
     accent: 'gold',
     sceneOnly: true,
-    voice: 'assetbio/Audio/Kara-&-SarakoXmas.MP3'
+    voice: 'assetbio/Audio/Kara-&-SarakoXmas.MP3',
+    youtube: 'qKxyq5tKQwk'
   },
   {
     img: 'assetbio/Shiro-cafe.png',
@@ -963,7 +931,6 @@ galleryItems.forEach((item, i) => {
   const div = document.createElement('div');
   div.className = 'gallery-item reveal' + accentClass;
   div.style.transitionDelay = (i * 0.08) + 's';
-  div.dataset.entry = 'arsip-' + i; // setiap arsip berdiri sendiri
   const hasQuietHoursAudio = item.name === 'KARA SEIRO' && item.tag === 'QUIET HOURS';
   div.innerHTML =
     '<img src="' + item.img + '" alt="' + item.name + ' — ' + item.tag + '" loading="lazy" decoding="async" style="object-position: ' + item.pos + '">' +
@@ -976,30 +943,25 @@ galleryItems.forEach((item, i) => {
   const galleryImg = div.querySelector('img');
   galleryImg.addEventListener('error', () => handleImgError(galleryImg), { once: true });
   div.addEventListener('click', () => {
-    const nomor = 'ARCHIVE // ' + String(i + 1).padStart(2, '0');
+    const base = characterData[item.charId] || {};
     openModal(item.charId, {
       image: item.img,
       imageClass: item.accent === 'cyan' ? 'cyan' : (item.accent === 'emerald' ? 'emerald' : (item.accent === 'gold' ? 'gold' : '')),
       name: item.name,
-      label: nomor,
-      nameJp: item.nameJp || '',
+      label: item.label || base.label || '',
+      nameJp: item.nameJp || base.nameJp || '',
       nameJpWhite: !!item.nameJpWhite,
       alias: item.tag,
-      quote: item.quote || '"Tulis kutipan adegan di sini."',
+      quote: item.quote || base.quote || '',
       pos: item.pos || 'center top',
-      description: item.description || 'Tulis catatan adegan di sini.',
+      description: item.description || null,
       sceneDialogue: item.sceneDialogue || null,
       sceneOnly: !!item.sceneOnly,
       fullImage: !!item.fullImage,
-      num: item.num || nomor,
+      num: item.num || base.num || '',
       decoWhite: !!item.decoWhite,
+      youtube: item.youtube || null,
       voice: item.voice || (hasQuietHoursAudio ? 'assetbio/Audio/Kara_tease2.MP3' : null)
-    });
-    document.getElementById('modal').dataset.entry = div.dataset.entry;
-    if (item.youtube) showVideo(item.youtube);
-    // Arsip hanya berisi catatan adegan, tanpa biodata karakter
-    document.querySelectorAll('.modal-info > .modal-section').forEach((section, n) => {
-      if (n > 0) section.style.display = 'none';
     });
   });
   galleryGrid.appendChild(div);
@@ -1014,15 +976,6 @@ galleryItems.forEach((item, i) => {
 document.addEventListener('gesturestart', function (e) {
   e.preventDefault();
 });
-
-let lastTouchEnd = 0;
-document.addEventListener('touchend', function (event) {
-  const now = (new Date()).getTime();
-  if (now - lastTouchEnd <= 300) {
-    event.preventDefault();
-  }
-  lastTouchEnd = now;
-}, false);
 
 (function initInteractiveCursor() {
   if (window.matchMedia('(hover: none) and (pointer: coarse)').matches) return;
@@ -1389,32 +1342,3 @@ document.addEventListener('touchend', function (event) {
 document.addEventListener('pointerover', (e) => {
   e.target.closest?.('.gallery-item.in-view')?.classList.add('is-ready');
 });
-
-// Preview YouTube di popup arsip: thumbnail + logo, diputar di halaman, bisa full screen
-function removeVideo() {
-  document.getElementById('modalVideo')?.remove(); // sekaligus menghentikan video
-}
-function showVideo(id) {
-  const box = document.createElement('div');
-  box.id = 'modalVideo';
-  box.style.cssText = 'position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);aspect-ratio:16/9;z-index:5';
-  box.innerHTML = '<button type="button" aria-label="Putar video YouTube" style="width:100%;height:100%;border:0;cursor:pointer;background:transparent">' +
-    '<i class="fab fa-youtube" aria-hidden="true" style="font-size:72px;color:#f00;filter:drop-shadow(0 0 10px #000)"></i></button>';
-  box.firstChild.addEventListener('click', () => {
-    document.getElementById('voiceAudio')?.pause();
-    box.style.background = '#000';
-    box.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0" title="YouTube video" ' +
-      'allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0"></iframe>';
-  });
-  // Efek pop saat kursor (atau fokus keyboard) berada di logo
-  const logo = box.querySelector('i');
-  logo.style.transition = 'transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.25s ease';
-  const pop = (on) => {
-    logo.style.transform = on ? 'scale(1.25)' : '';
-    logo.style.filter = on ? 'drop-shadow(0 0 18px rgba(255,0,0,0.85))' : 'drop-shadow(0 0 10px #000)';
-  };
-  ['pointerenter', 'focus'].forEach((type) => (type === 'focus' ? box.firstChild : logo).addEventListener(type, () => pop(true)));
-  logo.addEventListener('pointerleave', () => pop(false));
-  box.firstChild.addEventListener('blur', () => pop(false));
-  document.getElementById('modalImageWrap').appendChild(box);
-}
