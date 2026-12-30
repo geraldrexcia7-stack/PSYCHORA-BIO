@@ -105,6 +105,7 @@ function openModal(charId, elOrOverrides, maybeOverrides) {
     if (el && el.dataset.voice) data.voice = el.dataset.voice;
   }
   delete document.getElementById('modal').dataset.entry; // character file
+  removeVideo();
   const modalImg = document.getElementById('modalImage');
   
   modalImg.classList.remove('img-broken');
@@ -376,6 +377,7 @@ document.querySelectorAll('.char-card[data-voice]').forEach((card) => {
 });
 
 function closeModal() {
+  removeVideo();
   document.getElementById('modal').classList.remove('active');
   document.body.style.overflow = '';
 }
@@ -867,6 +869,7 @@ const galleryItems = [
   },
   {
     img: 'assetbio/Sarako-and-Kara-PreWinter.jpg',
+    youtube: 'qKxyq5tKQwk',
     name: 'KARA & SARAKO',
     tag: 'WINTER MISCHIEF',
     label: 'SCENE FILE // WINTER EVENING',
@@ -957,6 +960,7 @@ galleryItems.forEach((item, i) => {
       voice: item.voice || (hasQuietHoursAudio ? 'assetbio/Audio/Kara_tease2.MP3' : null)
     });
     document.getElementById('modal').dataset.entry = div.dataset.entry;
+    if (item.youtube) showVideo(item.youtube);
     // Arsip hanya berisi catatan adegan, tanpa biodata karakter
     document.querySelectorAll('.modal-info > .modal-section').forEach((section, n) => {
       if (n > 0) section.style.display = 'none';
@@ -1349,3 +1353,21 @@ document.addEventListener('touchend', function (event) {
 document.addEventListener('pointerover', (e) => {
   e.target.closest?.('.gallery-item.in-view')?.classList.add('is-ready');
 });
+
+// Preview YouTube di popup arsip: thumbnail + logo, diputar di halaman, bisa full screen
+function removeVideo() {
+  document.getElementById('modalVideo')?.remove(); // sekaligus menghentikan video
+}
+function showVideo(id) {
+  const box = document.createElement('div');
+  box.id = 'modalVideo';
+  box.style.cssText = 'position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);aspect-ratio:16/9;z-index:5;background:#000';
+  box.innerHTML = '<button type="button" aria-label="Putar video YouTube" style="width:100%;height:100%;border:0;cursor:pointer;background:url(https://i.ytimg.com/vi/' + id + '/hqdefault.jpg) center/cover">' +
+    '<i class="fab fa-youtube" aria-hidden="true" style="font-size:72px;color:#f00;filter:drop-shadow(0 0 10px #000)"></i></button>';
+  box.firstChild.addEventListener('click', () => {
+    document.getElementById('voiceAudio')?.pause();
+    box.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0" title="YouTube video" ' +
+      'allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0"></iframe>';
+  });
+  document.getElementById('modalImageWrap').appendChild(box);
+}
