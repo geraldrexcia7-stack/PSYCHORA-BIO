@@ -2,7 +2,26 @@
 import { app, db, fs, keyOf, loadImages } from './firebase-images.js';
 
 let images = new Map();
+const texts = new Map(); // teks asli -> teks baru
+const nodes = new WeakMap(); // text node -> { orig, shown }
+
+function applyText() {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) {
+    if (node.parentElement.closest('script,style,textarea,.adm')) continue;
+    let info = nodes.get(node);
+    if (!info || node.nodeValue !== info.shown) info = { orig: node.nodeValue, shown: node.nodeValue };
+    const core = info.orig.trim();
+    if (!core) continue;
+    info.shown = texts.has(core) ? info.orig.replace(core, () => texts.get(core)) : info.orig;
+    nodes.set(node, info);
+    if (node.nodeValue !== info.shown) node.nodeValue = info.shown;
+  }
+}
+
 function apply() {
+  applyText();
   document.querySelectorAll('img[src]').forEach((img) => {
     const src = img.getAttribute('src');
     if (!src.startsWith('data:')) img.dataset.orig = src;
@@ -21,8 +40,12 @@ function apply() {
     }
   });
 }
-new MutationObserver(apply).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
-loadImages().then((m) => { images = m; apply(); }).catch((err) => console.error('Images:', err));
+new MutationObserver(apply).observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+loadImages().then((m) => {
+  m.forEach((v) => { if (v.orig) texts.set(v.orig, v.text); });
+  images = m;
+  apply();
+}).catch((err) => console.error('Images:', err));
 
 if (sessionStorage.getItem('psychora_admin') === 'true') startAdmin();
 
@@ -33,23 +56,33 @@ async function startAdmin() {
   if (auth.currentUser?.email !== 'geraldrexcia7@gmail.com') { sessionStorage.removeItem('psychora_admin'); return; }
 
   const style = document.createElement('style');
-  style.textContent = `.char-card:hover,.gallery-item:hover,.poll-card:hover,img:hover{cursor:pointer!important;outline:2px dashed #00d9ff;outline-offset:-2px}
+  style.textContent = `body.adm-edit img{pointer-events:auto!important}body.adm-edit img:hover,body.adm-edit .gallery-item:hover{outline:2px dashed #00d9ff;outline-offset:-2px}
+  body.adm-edit *:not(.adm *){cursor:crosshair!important}
+  .adm textarea{font:inherit;width:100%;box-sizing:border-box;min-height:120px;border-radius:8px;padding:8px}
   .adm{position:fixed;z-index:2147483647;display:flex;gap:8px;align-items:center;padding:10px 14px;background:#110e1c;border:1px solid #6d28d9;border-radius:14px;color:#fff;font:14px system-ui}
-  .adm-bar{box-sizing:border-box;left:8px;right:8px;bottom:calc(12px + env(safe-area-inset-bottom,0px));width:fit-content;max-width:calc(100% - 16px);margin:0 auto;flex-wrap:wrap;justify-content:center}
-  @media(max-width:600px){.adm-bar{width:auto;gap:6px;padding:8px 10px}.adm-bar span{flex:0 0 100%;text-align:center;font-size:13px}.adm-bar a,.adm-bar button{flex:1;text-align:center}.bgm-toggle-wrap{bottom:120px!important}}
   .adm button,.adm a{font:inherit;color:#fff;background:#6d28d9;border:0;border-radius:8px;padding:6px 10px;cursor:pointer;text-decoration:none}`;
   document.head.append(style);
 
   const bar = document.createElement('div');
-  bar.className = 'adm adm-bar';
-  bar.innerHTML = '<span>Mode admin: klik gambar</span><a href="/index.html">Dashboard</a><a href="/portofolio.html">Portfolio</a><button>Keluar</button>';
+  bar.className = 'adm';
+  bar.style.cssText = 'left:50%;bottom:16px;transform:translateX(-50%);white-space:nowrap';
+  bar.innerHTML = '<span>Mode Lihat</span><button data-mode>Mode Edit</button><a href="/index.html">Dashboard</a><a href="/portofolio.html">Portfolio</a><button>Keluar</button>';
   const status = bar.querySelector('span');
-  bar.querySelector('button').onclick = async () => {
+  bar.querySelector('button:not([data-mode])').onclick = async () => {
     await fa.signOut(auth);
     sessionStorage.clear();
     location.assign('/LoginPAGE/HTML/mainlogin.html');
   };
   document.body.append(bar);
+
+  const toggle = bar.querySelector('[data-mode]');
+  const setMode = (on) => {
+    document.body.classList.toggle('adm-edit', on);
+    sessionStorage.setItem('psychora_edit', on);
+    status.textContent = on ? 'Mode Edit: klik teks / gambar' : 'Mode Lihat';
+    toggle.textContent = on ? 'Mode Lihat' : 'Mode Edit';
+  };
+  toggle.onclick = () => { close(); setMode(!document.body.classList.contains('adm-edit')); };
 
   // Kartu vote yang terkunci tetap harus bisa diklik admin
   const unlock = () => document.querySelectorAll('.poll-card:disabled').forEach((c) => { c.disabled = false; });
@@ -57,32 +90,66 @@ async function startAdmin() {
   setInterval(unlock, 500);
 
   let menu;
+  setTimeout(() => setMode(sessionStorage.getItem('psychora_edit') === 'true'));
   let undo; // membatalkan pratinjau yang belum disimpan
   const close = () => { undo?.(); undo = null; menu?.remove(); };
 
   window.addEventListener('click', (e) => {
-    if (e.target.closest('.adm')) return;
-    // Navbar, menu, dan tombol kontrol bekerja biasa, walaupun ada gambar di belakangnya
-    if (e.target.closest('.nav-bar, .mobile-menu, .bgm-toggle-wrap, .modal-close, .modal-video-btn, .voice-play-btn, .scene-audio-volume, .pf-lightbox-close')) {
-      if (e.target.closest('.mobile-menu-btn')) close();
+    if (e.target.closest('.adm') || !document.body.classList.contains('adm-edit')) return;
+    const hit = textAt(e.clientX, e.clientY);
+    if (hit) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      openTextEditor(hit);
       return;
     }
-    // Gambar pointer-events:none hanya dibuka sesaat untuk mencari target klik,
-    // supaya hover dan animasi halaman sama persis dengan tampilan biasa
-    const probe = document.createElement('style');
-    probe.textContent = 'img{pointer-events:auto!important}';
-    document.head.append(probe);
     const img = document.elementsFromPoint(e.clientX, e.clientY)
       .find((el) => el.tagName === 'IMG' && el.dataset.orig && el.checkVisibility({ opacityProperty: true }));
-    probe.remove();
     if (!img) return;
-    // Saat popup terbuka, gambar halaman di belakangnya tidak ikut terpilih
-    const layer = e.target.closest('.modal-overlay, .pf-lightbox');
-    if (layer && !layer.contains(img)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     openEditor(img.dataset.orig);
   }, true);
+
+  // Cari teks tepat di bawah kursor (tombol 1 karakter seperti X tetap berfungsi)
+  function textAt(x, y) {
+    for (const el of document.elementsFromPoint(x, y)) {
+      if (!el.checkVisibility({ opacityProperty: true })) continue;
+      for (const node of el.childNodes) {
+        const info = nodes.get(node);
+        if (!info || info.orig.trim().length < 2) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        if ([...range.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)) return info;
+      }
+      if (el.tagName === 'IMG') return null;
+    }
+    return null;
+  }
+
+  function openTextEditor(info) {
+    close();
+    const orig = info.orig.trim();
+    menu = document.createElement('div');
+    menu.className = 'adm';
+    menu.style.cssText = 'right:16px;top:90px;flex-direction:column;align-items:stretch;width:300px';
+    menu.innerHTML = '<textarea></textarea><button data-a="save">Simpan</button><button data-a="reset">Reset ke awal</button><button data-a="cancel">Batal</button>';
+    const area = menu.querySelector('textarea');
+    area.value = texts.get(orig) ?? orig;
+    const ref = async () => {
+      const hash = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(orig));
+      return fs.doc(db, 'images', 't_' + [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join(''));
+    };
+    menu.querySelector('[data-a=cancel]').onclick = close;
+    menu.querySelector('[data-a=save]').onclick = () => {
+      const text = area.value.trim();
+      if (!text) { status.textContent = 'Teks tidak boleh kosong.'; return; }
+      save(async () => fs.setDoc(await ref(), { orig, text }), () => texts.set(orig, text));
+    };
+    menu.querySelector('[data-a=reset]').onclick = () => save(async () => fs.deleteDoc(await ref()), () => texts.delete(orig));
+    document.body.append(menu);
+    area.focus();
+  }
 
   function openEditor(orig) {
     close();
