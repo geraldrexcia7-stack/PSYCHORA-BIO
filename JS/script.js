@@ -1418,3 +1418,11 @@ function showVideo(id) {
   box.firstChild.addEventListener('blur', () => pop(false));
   document.getElementById('modalImageWrap').appendChild(box);
 }
+
+// HP: nyalakan glow pada kartu yang sedang berada di tengah layar
+if (window.matchMedia('(hover: none) and (pointer: coarse)').matches && 'IntersectionObserver' in window) {
+  const glowObserver = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => entry.target.classList.toggle('glow', entry.isIntersecting));
+  }, { rootMargin: '-35% 0px -35% 0px' });
+  document.querySelectorAll('.char-card, .gallery-item').forEach((card) => glowObserver.observe(card));
+}
